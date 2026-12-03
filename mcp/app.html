@@ -1196,18 +1196,7 @@ SOFTWARE.
 
     .run-card.is-running {
       border-color: color-mix(in srgb, var(--info) 36%, var(--border-1));
-      padding-left: 14px;
-    }
-
-    .run-card.is-running::before {
-      content: "";
-      position: absolute;
-      left: 0;
-      top: 0;
-      bottom: 0;
-      width: 3px;
-      background: var(--info);
-      animation: pulse 1.8s ease-in-out infinite;
+      box-shadow: 0 1px 3px color-mix(in srgb, var(--info) 10%, transparent);
     }
 
     .card-top {
@@ -2288,7 +2277,7 @@ SOFTWARE.
 
     @media (prefers-reduced-motion: reduce) {
       .spin, .live-pill:not(.idle) .pulse-dot, .group-running-badge .pulse-dot,
-      .run-card.is-running::before, .skeleton-line, .skeleton-pill, .skeleton-circle {
+      .skeleton-line, .skeleton-pill, .skeleton-circle {
         animation: none;
       }
     }
@@ -2468,8 +2457,8 @@ ${n}`.trim()}async function U0(){if(f.selectedDetail)try{await Fe.updateModelCon
     <div class="card-footer">
       <div class="card-meta-left">${c}</div>
       <div class="card-dur-group">
-        ${e.status==="running"?`<button class="card-stop-btn" type="button" data-stop-run="${z(e.runId)}" data-stop-title="${z(e.title)}" title="${z(t.stopRun)}" aria-label="${z(t.stopRun)}">${pe.stop}</button>`:""}
         <span class="card-dur" data-live-dur="${z(e.runId)}">${z(a)}</span>
+        ${e.status==="running"?`<button class="card-stop-btn" type="button" data-stop-run="${z(e.runId)}" data-stop-title="${z(e.title)}" title="${z(t.stopRun)}" aria-label="${z(t.stopRun)}">${pe.stop}</button>`:""}
       </div>
     </div>
   </div>`}function Z0(){let e=(t,n)=>`<div class="skeleton-card">

@@ -47,7 +47,12 @@
 帮我只装 https://github.com/jevonhou/antigravity-codex-workflow 里的 codex-worker 纯 Skill：克隆到本地合适目录，先跑一遍 bash tests/run_codex.test.sh 确认脚本没问题，再把 skills/codex-worker 软链到 ~/.gemini/config/skills/codex-worker（如果那里原本就有实体目录，先停下来问我）。
 ```
 
-### 装完怎么用？（全程不用提 “Codex” 两个字）
+> **给直接收到仓库链接的安装 Agent 的默认选型规则**（当用户只说“帮我装一下”而未指定方式 A/B 时）：
+> 1. 当前为 **Antigravity 桌面端** 且本机已装 `node >= 18.13`（且用户未要求“只要 Skill”）：默认按 **方式 A（完整插件）** 安装——先跑完两套自测，将仓库根目录软链至 `~/.gemini/config/plugins/codex-worker`，并顺手移除指向同一仓库的旧版 `~/.gemini/config/skills/codex-worker` 软链以避免重复加载。
+> 2. 若本机无 `node >= 18.13`、运行在 **Antigravity CLI**（无侧边栏 UI），或用户明确只要纯 Skill：自动降级按 **方式 B（纯 Skill）** 软链至 `~/.gemini/config/skills/codex-worker`；若运行在其他兼容 Agent Skills 的客户端中，则将 `skills/codex-worker` 安装到该客户端对应的 skills 目录。
+> 3. 若目标安装路径已存在非软链的实体目录：一律先停下来询问用户，绝不覆盖。
+
+### 装完怎么用？（全程不用主动提 Codex）
 
 不用背什么“双盲”“L2”“防过度防御”，也不用每次开口都提醒“叫上 Codex”或手动分活——装好 Skill 后，你照常提需求，Antigravity 会自己判断什么时候该拉 Codex 出手、什么时候留在本地直接做（也不会抢重构、UI 打磨等其他 Skill 的活，和 [`coding-to-craft`](https://github.com/jevonhou/coding-to-craft) 可无缝叠加）：
 
@@ -61,14 +66,13 @@
   *(Antigravity 定好风格、比例和留白，自动打包一次 Codex `imagegen` 落盘并实看验收；若你明确指定原生生图或账号未开通则平滑回退。)*
 
 <details>
-<summary>进阶用户：手动命令行安装（完整插件含侧边栏监控 / 纯 Skill）</summary>
+<summary>进阶用户：手动命令行安装（以下三选一）</summary>
+
+**方式 A — 安装完整插件（含 Skill + 右侧 Codex Monitor 面板，运行时零 npm 依赖）：**
 
 ```bash
-git clone https://github.com/jevonhou/antigravity-codex-workflow.git && cd antigravity-codex-workflow
-
-# 先运行零 Token 离线自测；自测未通过则中止安装
+git clone https://github.com/jevonhou/antigravity-codex-workflow.git && cd antigravity-codex-workflow &&
 bash tests/run_codex.test.sh && node --test tests/mcp_monitor.test.mjs && {
-  # 推荐：以标准 Antigravity 插件安装（含 Skill + 右侧 Codex Monitor 面板，运行时零 npm 依赖）
   mkdir -p ~/.gemini/config/plugins
   TARGET=~/.gemini/config/plugins/codex-worker
   if [ -e "$TARGET" ] && [ ! -L "$TARGET" ]; then
@@ -77,18 +81,42 @@ bash tests/run_codex.test.sh && node --test tests/mcp_monitor.test.mjs && {
   fi
   rm -f "$TARGET"
   ln -s "$(pwd)" "$TARGET"
+  # 如曾安装过指向同一仓库的旧版单 Skill 软链，顺手清理防重复加载
+  OLD_SKILL=~/.gemini/config/skills/codex-worker
+  if [ -L "$OLD_SKILL" ] && [ "$(readlink "$OLD_SKILL")" = "$(pwd)/skills/codex-worker" ]; then
+    rm -f "$OLD_SKILL"
+  fi
 }
-
-# 或仅装纯 Skill（不启用侧边栏监控）
-mkdir -p ~/.gemini/config/skills
-ln -s "$(pwd)/skills/codex-worker" ~/.gemini/config/skills/codex-worker
-
-# 或单项目级安装（随仓库共享）
-mkdir -p /path/to/your-repo/.agents/skills
-cp -R skills/codex-worker /path/to/your-repo/.agents/skills/
 ```
 
-以插件安装后，随时在 Antigravity 右侧辅助栏的 `+` 菜单点开 **Codex Monitor** 即可实时查看按对话/项目分组的并发任务状态、模型与推理档位、执行轨迹、改动文件与报告，支持中英切换、弹窗确认一键安全停止运行中任务，以及全局或按项目分环节（`plan` / `backend` / `review` / `trim` / `imagegen`）预设模型与档位（纯官方 SEP-1865 MCP App，零 CDP 注入、零客户端重启、零账号接触）。如不需要本地状态文件，设置 `CODEX_WORKER_STATE_DIR=off` 即可关闭。
+**方式 B — 仅装全局纯 Skill（纯 Bash，不启用侧边栏监控）：**
+
+```bash
+git clone https://github.com/jevonhou/antigravity-codex-workflow.git && cd antigravity-codex-workflow &&
+bash tests/run_codex.test.sh && {
+  mkdir -p ~/.gemini/config/skills
+  TARGET=~/.gemini/config/skills/codex-worker
+  if [ -e "$TARGET" ] && [ ! -L "$TARGET" ]; then
+    echo "目标路径已存在实体目录 $TARGET，请先手动备份或移走后再建软链。" >&2
+    exit 1
+  fi
+  rm -f "$TARGET"
+  ln -s "$(pwd)/skills/codex-worker" "$TARGET"
+}
+```
+
+**方式 C — 单项目级纯 Skill 安装（随仓库共享）：**
+
+```bash
+TARGET=/path/to/your-repo/.agents/skills/codex-worker
+if [ -e "$TARGET" ]; then
+  echo "目标路径已存在 $TARGET，请先检查或备份。" >&2
+  exit 1
+fi
+mkdir -p "$(dirname "$TARGET")" && cp -R skills/codex-worker "$TARGET"
+```
+
+以插件安装后，随时在 Antigravity 右侧辅助栏的 `+` 菜单点开 **Codex Monitor** 即可实时查看按对话/项目分组的并发任务状态、模型与推理档位、执行轨迹、改动文件与报告，支持中英切换、弹窗确认一键安全停止运行中任务，以及全局或按项目分环节（`plan` / `backend` / `review` / `trim` / `imagegen`）预设模型与档位（纯官方 SEP-1865 MCP App，零 CDP 注入、零客户端重启、不触碰任何 Google/Codex 账号凭据或系统钥匙串）。如不需要本地状态文件，设置 `CODEX_WORKER_STATE_DIR=off` 即可关闭。
 
 </details>
 

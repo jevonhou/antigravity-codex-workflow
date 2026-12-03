@@ -423,18 +423,7 @@
 
     .run-card.is-running {
       border-color: color-mix(in srgb, var(--info) 36%, var(--border-1));
-      padding-left: 14px;
-    }
-
-    .run-card.is-running::before {
-      content: "";
-      position: absolute;
-      left: 0;
-      top: 0;
-      bottom: 0;
-      width: 3px;
-      background: var(--info);
-      animation: pulse 1.8s ease-in-out infinite;
+      box-shadow: 0 1px 3px color-mix(in srgb, var(--info) 10%, transparent);
     }
 
     .card-top {
@@ -1515,7 +1504,7 @@
 
     @media (prefers-reduced-motion: reduce) {
       .spin, .live-pill:not(.idle) .pulse-dot, .group-running-badge .pulse-dot,
-      .run-card.is-running::before, .skeleton-line, .skeleton-pill, .skeleton-circle {
+      .skeleton-line, .skeleton-pill, .skeleton-circle {
         animation: none;
       }
     }

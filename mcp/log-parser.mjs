@@ -7,7 +7,7 @@ const MAX_TIMELINE_EVENTS = 24;
 const MAX_TAIL_LINES = 60;
 const MAX_REPORT_BYTES = 64 * 1024;
 
-const NOISE_LINE_RE = /^(?:\d{4}-\d{2}-\d{2}T\S+\s+(?:ERROR|WARN|INFO|DEBUG)\s+(?:codex_|rmcp::)|hook:\s+PostToolUse|hook:\s+PreToolUse|\[mcp-noise\]|\[hook-noise\])/;
+const NOISE_LINE_RE = /^(?:\d{4}-\d{2}-\d{2}T\S+\s+(?:ERROR|WARN|INFO|DEBUG)\s+(?:codex_|rmcp::)|hook:\s+|\[mcp-noise\]|\[hook-noise\])/;
 const SHELL_PREFIX_RE = /^\/(?:usr\/)?bin\/(?:zsh|bash|sh)\s+-l?c\s+/;
 const TRAILING_IN_DIR_RE = /\s+in\s+\/\S+$/;
 const EXEC_RESULT_RE = /^\s*(succeeded|exited\s+(-?\d+))\s+in\s+([^:]+):?$/;

@@ -1113,12 +1113,12 @@ function renderRunCard(run, dict, groupTitle) {
     <div class="card-footer">
       <div class="card-meta-left">${tags}</div>
       <div class="card-dur-group">
+        <span class="card-dur" data-live-dur="${escapeHtml(run.runId)}">${escapeHtml(durStr)}</span>
         ${
           run.status === 'running'
             ? `<button class="card-stop-btn" type="button" data-stop-run="${escapeHtml(run.runId)}" data-stop-title="${escapeHtml(run.title)}" title="${escapeHtml(dict.stopRun)}" aria-label="${escapeHtml(dict.stopRun)}">${ICONS.stop}</button>`
             : ''
         }
-        <span class="card-dur" data-live-dur="${escapeHtml(run.runId)}">${escapeHtml(durStr)}</span>
       </div>
     </div>
   </div>`;

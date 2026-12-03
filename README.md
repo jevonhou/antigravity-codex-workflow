@@ -47,6 +47,11 @@ Please install https://github.com/jevonhou/antigravity-codex-workflow as an Anti
 Please install only the codex-worker skill from https://github.com/jevonhou/antigravity-codex-workflow: clone it to a clean local directory, run `bash tests/run_codex.test.sh` first to confirm the wrapper passes, then link skills/codex-worker into ~/.gemini/config/skills/codex-worker (if a non-symlink directory already exists there, stop and ask me first).
 ```
 
+> **For AI agents installing from a bare repo URL** (when the user simply says "install this repo"):
+> 1. In **Antigravity Desktop** with `node >= 18.13` available (and no user request for skill-only): default to **Option A (Full Plugin)** — run both self-tests, link the repo root to `~/.gemini/config/plugins/codex-worker`, and remove any legacy `~/.gemini/config/skills/codex-worker` symlink pointing to the same repo to prevent duplicate skill loading.
+> 2. If `node >= 18.13` is unavailable, running in **Antigravity CLI** (no side-pane UI), or the user asks for skill-only: fall back to **Option B (Skill Only)** in `~/.gemini/config/skills/codex-worker`. For other Agent Skills–compatible clients, install `skills/codex-worker` into that client's skills directory.
+> 3. Never overwrite an existing non-symlink directory at the target path — stop and ask the user first.
+
 ### How to Use It (You Don't Even Need to Mention "Codex")
 
 No need to memorize terms like "anti-bloat guardrails" or "L2 audit", and no need to keep reminding Antigravity to call Codex or assign frontend vs backend. Once installed, just talk normally — Antigravity automatically decides when to involve Codex and when to handle small work locally (while staying cleanly composable with refactoring or UX skills like [`coding-to-craft`](https://github.com/jevonhou/coding-to-craft)):
@@ -61,14 +66,13 @@ No need to memorize terms like "anti-bloat guardrails" or "L2 audit", and no nee
   *(Antigravity sets art direction, ratios, and negative space, batches all raster assets in one Codex `imagegen` call, and inspects them before wiring up — falling back cleanly if unavailable or if you prefer the native generator.)*
 
 <details>
-<summary>Manual CLI installation (Plugin with Side-Pane Monitor or Skill-Only)</summary>
+<summary>Manual CLI installation (pick ONE option below)</summary>
+
+**Option A — Full Plugin (Skill + Codex Monitor side pane, zero runtime npm deps):**
 
 ```bash
-git clone https://github.com/jevonhou/antigravity-codex-workflow.git && cd antigravity-codex-workflow
-
-# Run zero-token offline self-tests first; abort install if anything fails
+git clone https://github.com/jevonhou/antigravity-codex-workflow.git && cd antigravity-codex-workflow &&
 bash tests/run_codex.test.sh && node --test tests/mcp_monitor.test.mjs && {
-  # Recommended: install as an official Antigravity Plugin (Skill + Codex Monitor side pane, zero runtime npm deps)
   mkdir -p ~/.gemini/config/plugins
   TARGET=~/.gemini/config/plugins/codex-worker
   if [ -e "$TARGET" ] && [ ! -L "$TARGET" ]; then
@@ -77,18 +81,42 @@ bash tests/run_codex.test.sh && node --test tests/mcp_monitor.test.mjs && {
   fi
   rm -f "$TARGET"
   ln -s "$(pwd)" "$TARGET"
+  # Clean up any legacy skill-only symlink pointing to this same repo to avoid duplicate loading
+  OLD_SKILL=~/.gemini/config/skills/codex-worker
+  if [ -L "$OLD_SKILL" ] && [ "$(readlink "$OLD_SKILL")" = "$(pwd)/skills/codex-worker" ]; then
+    rm -f "$OLD_SKILL"
+  fi
 }
-
-# Or skill-only install (no MCP monitor)
-mkdir -p ~/.gemini/config/skills
-ln -s "$(pwd)/skills/codex-worker" ~/.gemini/config/skills/codex-worker
-
-# Or project-local install (shared inside a single repository)
-mkdir -p /path/to/your-repo/.agents/skills
-cp -R skills/codex-worker /path/to/your-repo/.agents/skills/
 ```
 
-Once installed as a plugin, open **Codex Monitor** anytime from Antigravity's right side-pane `+` menu (100% compliant SEP-1865 MCP App — no CDP injection, no client restarts, no credential access). You can view live runs grouped by conversation/project, stop active runs safely with confirmation, switch EN/ZH UI locale, and configure global or per-project model & effort presets per stage (`plan` / `backend` / `review` / `trim` / `imagegen`). Set `CODEX_WORKER_STATE_DIR=off` if you prefer to disable local run-state files.
+**Option B — Global Skill Only (pure Bash, no MCP monitor):**
+
+```bash
+git clone https://github.com/jevonhou/antigravity-codex-workflow.git && cd antigravity-codex-workflow &&
+bash tests/run_codex.test.sh && {
+  mkdir -p ~/.gemini/config/skills
+  TARGET=~/.gemini/config/skills/codex-worker
+  if [ -e "$TARGET" ] && [ ! -L "$TARGET" ]; then
+    echo "Existing directory found at $TARGET; back it up or remove it before linking." >&2
+    exit 1
+  fi
+  rm -f "$TARGET"
+  ln -s "$(pwd)/skills/codex-worker" "$TARGET"
+}
+```
+
+**Option C — Project-local Skill Only (shared inside one repository):**
+
+```bash
+TARGET=/path/to/your-repo/.agents/skills/codex-worker
+if [ -e "$TARGET" ]; then
+  echo "Target already exists at $TARGET; inspect or back it up first." >&2
+  exit 1
+fi
+mkdir -p "$(dirname "$TARGET")" && cp -R skills/codex-worker "$TARGET"
+```
+
+Once installed as a plugin, open **Codex Monitor** anytime from Antigravity's right side-pane `+` menu (100% compliant SEP-1865 MCP App — no CDP injection, no client restarts, and never reads Google/Codex account credentials or Keychain items). You can view live runs grouped by conversation/project, stop active runs safely with confirmation, switch EN/ZH UI locale, and configure global or per-project model & effort presets per stage (`plan` / `backend` / `review` / `trim` / `imagegen`). Set `CODEX_WORKER_STATE_DIR=off` if you prefer to disable local run-state files.
 
 </details>
 
