@@ -22,14 +22,29 @@ This repo is **not** a heavy multi-agent framework and injects **nothing** into 
 
 ---
 
-## Quick Start (10 Seconds, No Commands Needed)
+## Quick Start (10 Seconds, Pick Your Mode)
 
-**Prerequisites**: [Google Antigravity](https://antigravity.google/) + a locally installed and signed-in [OpenAI Codex CLI](https://github.com/openai/codex) (`codex --version`; wrapper tested on macOS system `/bin/bash 3.2`, Linux GNU Bash 5+, and Codex CLI `0.172.x` exec/resume/review flag contracts).
+**Prerequisites**: [Google Antigravity](https://antigravity.google/) + a locally installed and signed-in [OpenAI Codex CLI](https://github.com/openai/codex) (`codex --version`; wrapper tested on macOS system `/bin/bash 3.2`, Linux GNU Bash 5+, and Codex CLI `0.172.x` exec/resume/review flag contracts). The optional **Codex Monitor** side pane requires Node.js `>=18.13` with **zero runtime `npm install`**.
 
-Just send this one sentence to **Antigravity**:
+Choose whichever fits your setup — both modes share the exact same workflow rules and `run_codex.sh`:
+
+| Mode | What You Get | Extra Requirement | Best For |
+| :--- | :--- | :--- | :--- |
+| **Option A · Full Plugin (Recommended)** | `codex-worker` Skill + 100% compliant SEP-1865 **Codex Monitor** side pane (live conversation-grouped runs, per-project/stage model & effort presets, safe stop, EN/ZH toggle) | Node.js `>=18.13` | Antigravity 2.0 desktop users who want visual live tracking and one-click presets (zero CDP injection, zero client restart) |
+| **Option B · Skill Only (Minimal)** | `codex-worker` Skill + `run_codex.sh` only (no MCP server) | None (pure Bash) | Minimalist setups, no-Node environments, or per-repo `.agents/skills/` team sharing |
+
+**Option A — Full Plugin (Recommended)** — send this one sentence to **Antigravity**:
 
 ```text
-Please install the codex-worker skill from https://github.com/jevonhou/antigravity-codex-workflow: clone it to a clean local directory, run `bash tests/run_codex.test.sh` first to confirm the wrapper passes, then link skills/codex-worker into ~/.gemini/config/skills/codex-worker (if a non-symlink directory already exists there, stop and ask me first).
+Please install https://github.com/jevonhou/antigravity-codex-workflow as an Antigravity plugin: clone it to a clean local directory, run `bash tests/run_codex.test.sh && node --test tests/mcp_monitor.test.mjs` first to verify everything passes, then link the repository root into ~/.gemini/config/plugins/codex-worker (if a non-symlink directory already exists there, stop and ask me first; if an old ~/.gemini/config/skills/codex-worker symlink exists pointing to the same repo, remove the duplicate skill symlink).
+```
+
+> After installing, click `+` in Antigravity's right side pane and open **Codex Monitor** anytime.
+
+**Option B — Skill Only (Minimal, Zero Node)** — send this one sentence to **Antigravity**:
+
+```text
+Please install only the codex-worker skill from https://github.com/jevonhou/antigravity-codex-workflow: clone it to a clean local directory, run `bash tests/run_codex.test.sh` first to confirm the wrapper passes, then link skills/codex-worker into ~/.gemini/config/skills/codex-worker (if a non-symlink directory already exists there, stop and ask me first).
 ```
 
 ### How to Use It (You Don't Even Need to Mention "Codex")

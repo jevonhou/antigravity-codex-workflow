@@ -623,6 +623,8 @@ test('stopRun refuses non-wrapper processes and cleanly stops a real run_codex.s
     const spacedScript = path.join(spacedDir, 'run_codex.sh');
     fs.writeFileSync(spacedScript, '#!/usr/bin/env bash\n', { mode: 0o755 });
     assert.equal(isWrapperInvocationCommand(`/bin/bash ${spacedScript} --cwd /tmp`), true);
+    assert.equal(isWrapperInvocationCommand('bash ./skills/codex-worker/scripts/run_codex.sh --cwd /tmp'), true);
+    assert.equal(isWrapperInvocationCommand('vim ./skills/codex-worker/scripts/run_codex.sh'), false);
     assert.equal(isWrapperInvocationCommand(`/usr/bin/vim ${spacedScript}`), false);
     assert.equal(isWrapperInvocationCommand(`${process.execPath} -e x ${spacedScript}`), false);
   } finally {

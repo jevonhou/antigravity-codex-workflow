@@ -22,14 +22,29 @@
 
 ---
 
-## 快速开始（10 秒装好，不用敲命令）
+## 快速开始（10 秒装好，按需二选一）
 
-**前置条件**：已安装 [Google Antigravity](https://antigravity.google/)，且本地终端能直接跑通已登录的 [OpenAI Codex CLI](https://github.com/openai/codex)（`codex --version`；封装脚本已实测兼容 macOS 系统 `/bin/bash 3.2`、Linux Bash 5+ 及 Codex CLI `0.172.x` 的 `exec`/`resume`/`review` 参数契约）。
+**前置条件**：已安装 [Google Antigravity](https://antigravity.google/)，且本地终端能直接跑通已登录的 [OpenAI Codex CLI](https://github.com/openai/codex)（`codex --version`；封装脚本已实测兼容 macOS 系统 `/bin/bash 3.2`、Linux Bash 5+ 及 Codex CLI `0.172.x` 的 `exec`/`resume`/`review` 参数契约）。如需启用 **Codex Monitor** 侧边栏面板，本机需有 Node.js `>=18.13`（**运行时零 `npm install` 依赖**）。
 
-直接把下面这句话发给 **Antigravity**：
+两种形态共用完全一致的协作规则与 `run_codex.sh`，按自己的偏好选一种即可：
+
+| 安装形态 | 包含内容 | 额外依赖 | 适合谁 |
+| :--- | :--- | :--- | :--- |
+| **方式 A · 完整插件（推荐）** | `codex-worker` Skill + 100% 合规 SEP-1865 **Codex Monitor** 侧边栏（按对话分组实时监控、按项目/环节预设模型与档位、弹窗确认安全停止、中英切换） | Node.js `>=18.13` | Antigravity 2.0 桌面端用户，想随时盯多路 Codex 进度并可视化配预设（零 CDP 注入、零重启） |
+| **方式 B · 仅装纯 Skill（极简）** | 仅 `codex-worker` Skill + `run_codex.sh`（不启 MCP 服务） | 无（纯 Bash） | 不需要侧边栏面板、无 Node 环境，或希望放进单项目 `.agents/skills/` 团队共享的用户 |
+
+**方式 A — 安装完整插件（推荐）**，直接把下面这句话发给 **Antigravity**：
 
 ```text
-帮我装一下 https://github.com/jevonhou/antigravity-codex-workflow 里的 codex-worker Skill：克隆到本地合适目录，先跑一遍 bash tests/run_codex.test.sh 确认脚本没问题，再把 skills/codex-worker 软链到 ~/.gemini/config/skills/codex-worker（如果那里原本就有实体目录，先停下来问我）。
+帮我把 https://github.com/jevonhou/antigravity-codex-workflow 安装为 Antigravity 插件：克隆到本地合适目录，先跑一遍 bash tests/run_codex.test.sh && node --test tests/mcp_monitor.test.mjs 确认全部通过，再把仓库根目录软链到 ~/.gemini/config/plugins/codex-worker（如果那里原本就有实体目录先停下来问我；如果之前装过指向同一仓库的 ~/.gemini/config/skills/codex-worker 旧软链，顺手清理掉避免重复加载）。
+```
+
+> 装好后点 Antigravity 右侧辅助栏的 **`+`** 菜单即可随时打开 **Codex Monitor**。
+
+**方式 B — 仅装纯 Skill（极简、零 Node 依赖）**，直接把下面这句话发给 **Antigravity**：
+
+```text
+帮我只装 https://github.com/jevonhou/antigravity-codex-workflow 里的 codex-worker 纯 Skill：克隆到本地合适目录，先跑一遍 bash tests/run_codex.test.sh 确认脚本没问题，再把 skills/codex-worker 软链到 ~/.gemini/config/skills/codex-worker（如果那里原本就有实体目录，先停下来问我）。
 ```
 
 ### 装完怎么用？（全程不用提 “Codex” 两个字）

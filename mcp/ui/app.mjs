@@ -70,10 +70,13 @@ const STRINGS = {
     filterAll: 'All',
     filterRunning: 'Running',
     filterFinished: 'Finished',
-    emptyRunningTitle: 'No active Codex runs',
-    emptyAllTitle: 'No Codex runs recorded yet',
-    emptyDesc:
-      'Runs launched via <code>run_codex.sh</code> appear here automatically with live commands, model tier, and touched files.',
+    emptyRunningTitle: 'All quiet',
+    emptyRunningDesc: 'Active Codex runs will appear here live.',
+    emptyFinishedTitle: 'No finished runs',
+    emptyFinishedDesc: 'Completed runs will be archived here.',
+    emptyAllTitle: 'No Codex runs yet',
+    emptyAllDesc: 'Runs started via <code>run_codex.sh</code> show up here.',
+    emptyViewAll: 'View all runs',
     monitorError: 'Monitor error',
     back: 'Back to list',
     loadingRun: 'Loading run…',
@@ -177,10 +180,13 @@ const STRINGS = {
     filterAll: '全部',
     filterRunning: '运行中',
     filterFinished: '已完成',
-    emptyRunningTitle: '当前没有运行中的 Codex 任务',
-    emptyAllTitle: '暂无 Codex 运行记录',
-    emptyDesc:
-      '通过 <code>run_codex.sh</code> 启动的任务会自动出现在这里，实时展示模型档位、执行命令、改动文件与输出报告。',
+    emptyRunningTitle: '当前没有运行中的任务',
+    emptyRunningDesc: '新的 Codex 任务启动后会实时显示在这里',
+    emptyFinishedTitle: '暂无已完成记录',
+    emptyFinishedDesc: '任务结束后会自动归档在这里',
+    emptyAllTitle: '暂无 Codex 任务',
+    emptyAllDesc: '通过 <code>run_codex.sh</code> 启动的任务会显示在这里',
+    emptyViewAll: '查看全部记录',
     monitorError: '监控读取异常',
     back: '返回列表',
     loadingRun: '正在加载任务…',
@@ -259,6 +265,7 @@ const state = {
   eventsExpanded: false,
   outputTab: 'report', // 'report' | 'log'
   presetsData: null,
+  presetsError: '',
   presetScope: '__global__', // '__global__' | project absolute path
   showAddProject: false,
   customPathInput: '',
@@ -267,6 +274,7 @@ const state = {
   presetsSaveQueue: Promise.resolve(),
   hostCapabilities: {},
   loading: true,
+  hasInitialData: false,
   error: '',
   toast: '',
   toastTimer: null,
@@ -587,6 +595,7 @@ function computeRenderFingerprint() {
       add: state.showAddProject,
       dd: state.openDropdown ? `${state.openDropdown.stage}:${state.openDropdown.field}` : '',
       customStages: Array.from(state.customModelStages).sort(),
+      pErr: state.presetsError,
       data: state.presetsData,
     };
   } else if (state.view === 'detail' && state.selectedRunId) {
@@ -655,8 +664,14 @@ async function fetchSnapshot({ fromPoll = false } = {}) {
       name: 'codex_monitor_list_runs',
       arguments: { limit: 60 },
     });
-    if (listRes?.structuredContent?.runs) {
+    if (listRes?.isError) {
+      const msg = listRes.content?.[0]?.text || 'Failed to load runs';
+      if (!state.hasInitialData) {
+        state.error = msg;
+      }
+    } else if (listRes?.structuredContent?.runs) {
       state.snapshot = listRes.structuredContent;
+      state.hasInitialData = true;
       if (!state.localeSaving && reqLocaleSeq === state.localeSeq) {
         applySnapshotLocale(state.snapshot);
       }
@@ -681,7 +696,9 @@ async function fetchSnapshot({ fromPoll = false } = {}) {
       }
     }
   } catch (err) {
-    state.error = err instanceof Error ? err.message : String(err);
+    if (!state.hasInitialData) {
+      state.error = err instanceof Error ? err.message : String(err);
+    }
   } finally {
     state.loading = false;
     state.inFlight = false;
@@ -735,6 +752,7 @@ async function openDetail(runId) {
 async function openPresetsView() {
   state.view = 'presets';
   state.showAddProject = false;
+  state.presetsError = '';
   state.customModelStages.clear();
   render({ force: true, resetScroll: true });
   try {
@@ -742,8 +760,11 @@ async function openPresetsView() {
       name: 'codex_monitor_get_presets',
       arguments: {},
     });
-    if (res?.structuredContent && !res.isError) {
+    if (res?.isError) {
+      state.presetsError = res.content?.[0]?.text || 'Failed to load presets';
+    } else if (res?.structuredContent) {
       state.presetsData = res.structuredContent;
+      state.presetsError = '';
       if (
         state.presetScope !== '__global__' &&
         !Object.prototype.hasOwnProperty.call(
@@ -753,9 +774,11 @@ async function openPresetsView() {
       ) {
         state.presetScope = '__global__';
       }
+    } else {
+      state.presetsError = 'Empty presets response';
     }
   } catch (err) {
-    showToast(t().toastLoadFailed(err instanceof Error ? err.message : String(err)));
+    state.presetsError = err instanceof Error ? err.message : String(err);
   }
   render({ force: true });
 }
@@ -1101,52 +1124,123 @@ function renderRunCard(run, dict, groupTitle) {
   </div>`;
 }
 
+function renderListSkeleton() {
+  const card = (w1, w2) => `<div class="skeleton-card">
+    <div class="skeleton-row">
+      <span class="skeleton-circle"></span>
+      <span class="skeleton-line" style="flex:1;height:13px;"></span>
+      <span class="skeleton-line" style="width:${w1}px;height:18px;"></span>
+    </div>
+    <div style="padding-left:26px;"><span class="skeleton-line" style="width:${w2}%;height:11px;"></span></div>
+    <div class="skeleton-tags">
+      <span class="skeleton-line" style="width:44px;height:18px;"></span>
+      <span class="skeleton-line" style="width:68px;height:18px;"></span>
+      <span class="skeleton-line" style="width:52px;height:18px;"></span>
+    </div>
+  </div>`;
+  return `<div class="group-list">
+    <div class="task-group">
+      <div class="skeleton-row" style="padding:5px 8px;">
+        <span class="skeleton-line" style="width:18px;height:18px;border-radius:5px;"></span>
+        <span class="skeleton-line" style="width:46%;height:12px;"></span>
+      </div>
+      ${card(96, 68)}
+      ${card(84, 54)}
+      ${card(92, 60)}
+    </div>
+  </div>`;
+}
+
+function renderDetailSkeleton() {
+  return `<div class="section">
+      <div class="stat-card">
+        <div class="stat-grid">
+          <div class="stat-cell"><span class="skeleton-line" style="width:50%;height:10px;"></span><div style="margin-top:6px;"><span class="skeleton-line" style="width:76%;height:12px;"></span></div></div>
+          <div class="stat-cell"><span class="skeleton-line" style="width:55%;height:10px;"></span><div style="margin-top:6px;"><span class="skeleton-line" style="width:70%;height:12px;"></span></div></div>
+          <div class="stat-cell"><span class="skeleton-line" style="width:40%;height:10px;"></span><div style="margin-top:6px;"><span class="skeleton-line" style="width:56%;height:12px;"></span></div></div>
+          <div class="stat-cell"><span class="skeleton-line" style="width:45%;height:10px;"></span><div style="margin-top:6px;"><span class="skeleton-line" style="width:82%;height:12px;"></span></div></div>
+        </div>
+      </div>
+    </div>
+    <div class="section">
+      <div class="skeleton-card" style="gap:10px;">
+        <span class="skeleton-line" style="width:88%;height:11px;"></span>
+        <span class="skeleton-line" style="width:74%;height:11px;"></span>
+        <span class="skeleton-line" style="width:92%;height:11px;"></span>
+        <span class="skeleton-line" style="width:62%;height:11px;"></span>
+      </div>
+    </div>`;
+}
+
 function renderListView() {
   const dict = t();
-  const { counts } = state.snapshot;
-  const finishedCount = Math.max(0, (counts.total || 0) - (counts.running || 0));
+  const allRuns = state.snapshot.runs || [];
+  const totalCount = allRuns.length;
+  const runningCount = allRuns.filter((r) => r.status === 'running').length;
+  const finishedCount = Math.max(0, totalCount - runningCount);
   const runs = filteredRuns();
   const groups = groupRuns(runs);
 
+  const emptyTitle =
+    state.filter === 'running'
+      ? dict.emptyRunningTitle
+      : state.filter === 'finished'
+        ? dict.emptyFinishedTitle
+        : dict.emptyAllTitle;
+  const emptyDesc =
+    state.filter === 'running'
+      ? dict.emptyRunningDesc
+      : state.filter === 'finished'
+        ? dict.emptyFinishedDesc
+        : dict.emptyAllDesc;
+  const showViewAllBtn = state.filter !== 'all' && totalCount > 0;
+
   const cardsHtml =
-    groups.length === 0
-      ? `<div class="empty-state">
-          ${ICONS.codex}
-          <strong>${escapeHtml(state.filter === 'running' ? dict.emptyRunningTitle : dict.emptyAllTitle)}</strong>
-          <p>${dict.emptyDesc}</p>
-        </div>`
-      : `<div class="group-list">${groups
-          .map((group) => {
-            const isCollapsed = state.collapsedGroups.has(group.key);
-            const runCards = isCollapsed
-              ? ''
-              : `<div class="group-runs">${group.runs
-                  .map((run) => renderRunCard(run, dict, group.title))
-                  .join('')}</div>`;
-            return `<section class="task-group">
-              <button class="group-header" type="button" data-toggle-group="${escapeHtml(group.key)}" aria-expanded="${!isCollapsed}">
-                <span class="group-chevron${isCollapsed ? ' collapsed' : ''}">${ICONS.chevron}</span>
-                ${groupIconHtml(group.kind)}
-                <span class="group-title" title="${escapeHtml(group.title)}">${escapeHtml(group.title)}</span>
-                ${
-                  group.runningCount > 0
-                    ? `<span class="group-running-badge"><span class="pulse-dot"></span>${escapeHtml(dict.groupRunning(group.runningCount))}</span>`
-                    : ''
-                }
-              </button>
-              ${runCards}
-            </section>`;
-          })
-          .join('')}</div>`;
+    state.loading && !state.hasInitialData
+      ? renderListSkeleton()
+      : groups.length === 0
+        ? `<div class="empty-state">
+            <span class="empty-icon-wrap">${ICONS.codex}</span>
+            <strong>${escapeHtml(emptyTitle)}</strong>
+            <p>${emptyDesc}</p>
+            ${
+              showViewAllBtn
+                ? `<button class="btn empty-action" type="button" data-filter="all">${escapeHtml(dict.emptyViewAll)}</button>`
+                : ''
+            }
+          </div>`
+        : `<div class="group-list">${groups
+            .map((group) => {
+              const isCollapsed = state.collapsedGroups.has(group.key);
+              const runCards = isCollapsed
+                ? ''
+                : `<div class="group-runs">${group.runs
+                    .map((run) => renderRunCard(run, dict, group.title))
+                    .join('')}</div>`;
+              return `<section class="task-group">
+                <button class="group-header" type="button" data-toggle-group="${escapeHtml(group.key)}" aria-expanded="${!isCollapsed}">
+                  <span class="group-chevron${isCollapsed ? ' collapsed' : ''}">${ICONS.chevron}</span>
+                  ${groupIconHtml(group.kind)}
+                  <span class="group-title" title="${escapeHtml(group.title)}">${escapeHtml(group.title)}</span>
+                  ${
+                    group.runningCount > 0
+                      ? `<span class="group-running-badge"><span class="pulse-dot"></span>${escapeHtml(dict.groupRunning(group.runningCount))}</span>`
+                      : ''
+                  }
+                </button>
+                ${runCards}
+              </section>`;
+            })
+            .join('')}</div>`;
 
   return `
     <header class="topbar">
       <div class="brand">
         <span class="brand-icon">${ICONS.codex}</span>
         <span class="brand-title">${escapeHtml(dict.brand)}</span>
-        <span class="live-pill${counts.running > 0 ? '' : ' idle'}">
+        <span class="live-pill${runningCount > 0 ? '' : ' idle'}">
           <span class="pulse-dot"></span>
-          ${escapeHtml(counts.running > 0 ? dict.runningCount(counts.running) : dict.idle)}
+          ${escapeHtml(runningCount > 0 ? dict.runningCount(runningCount) : dict.idle)}
         </span>
       </div>
       <div class="actions">
@@ -1157,8 +1251,8 @@ function renderListView() {
       </div>
     </header>
     <nav class="filter-bar" aria-label="Filter runs">
-      <button class="filter-tab${state.filter === 'all' ? ' active' : ''}" type="button" data-filter="all"><span class="filter-tab-inner"><span>${escapeHtml(dict.filterAll)}</span><span class="filter-count">${counts.total || 0}</span></span></button>
-      <button class="filter-tab${state.filter === 'running' ? ' active' : ''}" type="button" data-filter="running"><span class="filter-tab-inner"><span>${escapeHtml(dict.filterRunning)}</span><span class="filter-count">${counts.running || 0}</span></span></button>
+      <button class="filter-tab${state.filter === 'all' ? ' active' : ''}" type="button" data-filter="all"><span class="filter-tab-inner"><span>${escapeHtml(dict.filterAll)}</span><span class="filter-count">${totalCount}</span></span></button>
+      <button class="filter-tab${state.filter === 'running' ? ' active' : ''}" type="button" data-filter="running"><span class="filter-tab-inner"><span>${escapeHtml(dict.filterRunning)}</span><span class="filter-count">${runningCount}</span></span></button>
       <button class="filter-tab${state.filter === 'finished' ? ' active' : ''}" type="button" data-filter="finished"><span class="filter-tab-inner"><span>${escapeHtml(dict.filterFinished)}</span><span class="filter-count">${finishedCount}</span></span></button>
     </nav>
     <main class="content">
@@ -1176,7 +1270,7 @@ function renderDetailView() {
         <button class="icon-btn" type="button" id="btn-back" title="${escapeHtml(dict.back)}" aria-label="${escapeHtml(dict.back)}">${ICONS.back}</button>
         <span class="detail-title">${escapeHtml(dict.loadingRun)}</span>
       </header>
-      <main class="content"><div class="empty-state"><strong>${escapeHtml(dict.loadingDetails)}</strong></div></main>
+      <main class="content">${renderDetailSkeleton()}</main>
     `;
   }
 
@@ -1364,7 +1458,11 @@ function renderPresetsView() {
         <button class="icon-btn" type="button" id="btn-back" title="${escapeHtml(dict.back)}" aria-label="${escapeHtml(dict.back)}">${ICONS.back}</button>
         <span class="detail-title">${escapeHtml(dict.presetsTitle)}</span>
       </header>
-      <main class="content"><div class="empty-state"><strong>${escapeHtml(dict.loadingDetails)}</strong></div></main>
+      <main class="content">${
+        state.presetsError
+          ? `<div class="empty-state"><strong>${escapeHtml(dict.monitorError)}</strong><p>${escapeHtml(state.presetsError)}</p></div>`
+          : renderDetailSkeleton()
+      }</main>
     `;
   }
 
@@ -1902,14 +2000,27 @@ function updateLiveTimers() {
 
 // Register SDK handlers BEFORE connect() so no initial notification is missed.
 app.ontoolinput = () => {
-  state.loading = true;
-  render({ force: true });
+  if (!state.hasInitialData) {
+    state.loading = true;
+    render({ force: true });
+  }
 };
 
 app.ontoolresult = (result) => {
-  if (result?.structuredContent?.runs) {
+  if (result?.isError) {
+    if (!state.hasInitialData) {
+      state.error = result.content?.[0]?.text || 'Failed to load runs';
+      state.loading = false;
+      render({ force: true });
+    }
+    return;
+  }
+  if (result?.structuredContent?.runs && !state.hasInitialData) {
     state.snapshot = result.structuredContent;
-    applySnapshotLocale(state.snapshot);
+    state.hasInitialData = true;
+    if (!state.localeSaving) {
+      applySnapshotLocale(state.snapshot);
+    }
     state.loading = false;
     state.error = '';
     render({ force: true });
@@ -1952,8 +2063,16 @@ async function boot() {
   await app.connect();
   state.hostCapabilities = app.getHostCapabilities() || {};
   applyThemeContext(app.getHostContext());
+  render({ force: true });
   state.tickTimer = setInterval(updateLiveTimers, 1000);
-  await fetchSnapshot();
+  // Reuse host-delivered ontoolresult when available; otherwise fetch immediately.
+  if (!state.hasInitialData) {
+    setTimeout(() => {
+      if (!state.hasInitialData && !state.inFlight) {
+        fetchSnapshot();
+      }
+    }, 120);
+  }
 }
 
 boot().catch((err) => {

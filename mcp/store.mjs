@@ -294,7 +294,12 @@ export function isWrapperInvocationCommand(cmd) {
     '',
   );
   if (!rest) return true;
-  // Direct executable or shell-launched script path (supports spaces inside directory names).
+  // Relative script path (e.g. "./skills/.../run_codex.sh" or "scripts/run_codex.sh"):
+  // allow when it is a single path token with no whitespace (never matches "vim ./run_codex.sh").
+  if (!rest.startsWith('/')) {
+    return !/\s/.test(rest);
+  }
+  // Absolute path (may contain spaces in parent directories): verify script exists on disk.
   const candidate = rest.endsWith('/') ? `${rest}run_codex.sh` : `${rest}/run_codex.sh`;
   try {
     return fs.existsSync(candidate);

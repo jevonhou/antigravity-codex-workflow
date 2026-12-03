@@ -607,21 +607,38 @@
       align-items: center;
       justify-content: center;
       text-align: center;
-      padding: 44px 18px;
+      padding: 52px 20px;
       color: var(--text-3);
-      gap: 8px;
+      gap: 6px;
+    }
+
+    .empty-icon-wrap {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 38px;
+      height: 38px;
+      margin-bottom: 4px;
+      border-radius: 10px;
+      border: 1px solid var(--border-1);
+      background: var(--bg-2);
+      color: var(--text-2);
     }
 
     .empty-state strong {
-      color: var(--text-2);
+      color: var(--text-1);
       font-size: 13px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
     }
 
     .empty-state p {
       margin: 0;
-      max-width: 270px;
+      max-width: 240px;
       font-size: 12px;
-      line-height: 1.55;
+      line-height: 1.5;
+      color: var(--text-3);
+      text-wrap: balance;
     }
 
     .empty-state code {
@@ -631,6 +648,10 @@
       border-radius: 4px;
       background: var(--bg-2);
       color: var(--text-2);
+    }
+
+    .empty-action {
+      margin-top: 8px;
     }
 
     /* Detail View */
@@ -1426,6 +1447,63 @@
       pointer-events: none;
     }
 
+    /* Skeleton Shimmer */
+    .skeleton-line, .skeleton-pill, .skeleton-circle {
+      background: linear-gradient(
+        90deg,
+        var(--bg-2) 0%,
+        var(--bg-3) 50%,
+        var(--bg-2) 100%
+      );
+      background-size: 200% 100%;
+      animation: shimmer 1.4s ease-in-out infinite;
+    }
+
+    .skeleton-line {
+      height: 11px;
+      border-radius: 5px;
+    }
+
+    .skeleton-pill {
+      height: 22px;
+      border-radius: 999px;
+    }
+
+    .skeleton-circle {
+      width: 18px;
+      height: 18px;
+      border-radius: 999px;
+      flex-shrink: 0;
+    }
+
+    .skeleton-card {
+      padding: 11px 12px;
+      border: 1px solid var(--border-1);
+      border-radius: var(--radius-md);
+      background: var(--bg-1);
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .skeleton-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .skeleton-tags {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding-left: 26px;
+    }
+
+    @keyframes shimmer {
+      0% { background-position: 200% 0; }
+      100% { background-position: -200% 0; }
+    }
+
     @keyframes spin {
       to { transform: rotate(360deg); }
     }
@@ -1437,12 +1515,67 @@
 
     @media (prefers-reduced-motion: reduce) {
       .spin, .live-pill:not(.idle) .pulse-dot, .group-running-badge .pulse-dot,
-      .run-card.is-running::before { animation: none; }
+      .run-card.is-running::before, .skeleton-line, .skeleton-pill, .skeleton-circle {
+        animation: none;
+      }
     }
   </style>
 </head>
 <body>
-  <div id="app"></div>
+  <div id="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-icon"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M1.8 8.8h2.6l1.4-4 2 6.4 1.5-4.1 1.2 1.7h3.7"/></svg></span>
+        <span class="brand-title">Codex Monitor</span>
+        <span class="skeleton-pill" style="width:52px;height:20px;"></span>
+      </div>
+      <div class="actions">
+        <span class="skeleton-line" style="width:28px;height:28px;border-radius:6px;"></span>
+        <span class="skeleton-line" style="width:34px;height:28px;border-radius:6px;"></span>
+        <span class="skeleton-line" style="width:28px;height:28px;border-radius:6px;"></span>
+      </div>
+    </header>
+    <div class="filter-bar">
+      <span class="skeleton-pill" style="width:62px;height:28px;"></span>
+      <span class="skeleton-pill" style="width:74px;height:28px;"></span>
+      <span class="skeleton-pill" style="width:74px;height:28px;"></span>
+    </div>
+    <main class="content">
+      <div class="group-list">
+        <div class="task-group">
+          <div class="skeleton-row" style="padding:5px 8px;">
+            <span class="skeleton-line" style="width:18px;height:18px;border-radius:5px;"></span>
+            <span class="skeleton-line" style="width:48%;height:12px;"></span>
+          </div>
+          <div class="skeleton-card">
+            <div class="skeleton-row">
+              <span class="skeleton-circle"></span>
+              <span class="skeleton-line" style="flex:1;height:13px;"></span>
+              <span class="skeleton-line" style="width:96px;height:18px;"></span>
+            </div>
+            <div style="padding-left:26px;"><span class="skeleton-line" style="width:68%;height:11px;"></span></div>
+            <div class="skeleton-tags">
+              <span class="skeleton-line" style="width:42px;height:18px;"></span>
+              <span class="skeleton-line" style="width:68px;height:18px;"></span>
+              <span class="skeleton-line" style="width:54px;height:18px;"></span>
+            </div>
+          </div>
+          <div class="skeleton-card">
+            <div class="skeleton-row">
+              <span class="skeleton-circle"></span>
+              <span class="skeleton-line" style="flex:1;height:13px;"></span>
+              <span class="skeleton-line" style="width:88px;height:18px;"></span>
+            </div>
+            <div style="padding-left:26px;"><span class="skeleton-line" style="width:52%;height:11px;"></span></div>
+            <div class="skeleton-tags">
+              <span class="skeleton-line" style="width:42px;height:18px;"></span>
+              <span class="skeleton-line" style="width:62px;height:18px;"></span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
   <!-- INLINE_APP_SCRIPT -->
 </body>
 </html>
