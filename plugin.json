@@ -1,0 +1,13 @@
+{
+  "name": "codex-worker",
+  "displayName": "Codex Worker",
+  "version": "0.3.0",
+  "description": "Pair Antigravity with local OpenAI Codex CLI for blind architecture planning, backend delegation, L0-L3 reviews, and a live side-pane monitor.",
+  "logo": "assets/logo.svg",
+  "repository": "https://github.com/jevonhou/antigravity-codex-workflow",
+  "suggestedPrompts": [
+    "Open the Codex Monitor side pane to inspect active and recent runs",
+    "Run a read-only L2 Codex review on my uncommitted changes",
+    "Delegate this backend task to Codex with strict scope and diff review"
+  ]
+}

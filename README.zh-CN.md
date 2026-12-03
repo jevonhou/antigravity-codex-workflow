@@ -18,7 +18,7 @@
 3. **写代码爱加戏**：让它写后端，动不动塞一堆多余判空和凑数的 Mock 测试；改几十行小活也派出去，写需求加审 Diff 比自己改还累。
 4. **审查容易跑偏**：要么为了风格细节来回拉扯死循环，要么一不留神直接烧掉最贵的旗舰档额度。
 
-这个仓库**不做**大而全的多 Agent 框架，也不往全局 Rules 或后台塞任何常驻进程——就靠一套按需加载的 Skill 和一个零依赖 Bash 封装脚本，把上面的坑一次性堵住。
+这个仓库**不做**大而全的多 Agent 框架，也不往全局 Rules 或 Electron DOM/CDP 做任何非官方注入——现在直接以标准 Antigravity 插件形态交付（内置 100% 合规的 SEP-1865 **Codex Monitor** 侧边栏面板），同时完全向下兼容纯 Skill 安装方式。
 
 ---
 
@@ -46,27 +46,34 @@
   *(Antigravity 定好风格、比例和留白，自动打包一次 Codex `imagegen` 落盘并实看验收；若你明确指定原生生图或账号未开通则平滑回退。)*
 
 <details>
-<summary>进阶用户：手动命令行安装</summary>
+<summary>进阶用户：手动命令行安装（完整插件含侧边栏监控 / 纯 Skill）</summary>
 
 ```bash
 git clone https://github.com/jevonhou/antigravity-codex-workflow.git && cd antigravity-codex-workflow
 
 # 先运行零 Token 离线自测；自测未通过则中止安装
-bash tests/run_codex.test.sh && {
-  mkdir -p ~/.gemini/config/skills
-  TARGET=~/.gemini/config/skills/codex-worker
+bash tests/run_codex.test.sh && node --test tests/mcp_monitor.test.mjs && {
+  # 推荐：以标准 Antigravity 插件安装（含 Skill + 右侧 Codex Monitor 面板，运行时零 npm 依赖）
+  mkdir -p ~/.gemini/config/plugins
+  TARGET=~/.gemini/config/plugins/codex-worker
   if [ -e "$TARGET" ] && [ ! -L "$TARGET" ]; then
     echo "目标路径已存在实体目录 $TARGET，请先手动备份或移走后再建软链。" >&2
     exit 1
   fi
   rm -f "$TARGET"
-  ln -s "$(pwd)/skills/codex-worker" "$TARGET"
+  ln -s "$(pwd)" "$TARGET"
 }
+
+# 或仅装纯 Skill（不启用侧边栏监控）
+mkdir -p ~/.gemini/config/skills
+ln -s "$(pwd)/skills/codex-worker" ~/.gemini/config/skills/codex-worker
 
 # 或单项目级安装（随仓库共享）
 mkdir -p /path/to/your-repo/.agents/skills
 cp -R skills/codex-worker /path/to/your-repo/.agents/skills/
 ```
+
+以插件安装后，随时在 Antigravity 右侧辅助栏的 `+` 菜单点开 **Codex Monitor** 即可实时查看按对话/项目分组的并发任务状态、模型与推理档位、执行轨迹、改动文件与报告，支持中英切换、弹窗确认一键安全停止运行中任务，以及全局或按项目分环节（`plan` / `backend` / `review` / `trim` / `imagegen`）预设模型与档位（纯官方 SEP-1865 MCP App，零 CDP 注入、零客户端重启、零账号接触）。如不需要本地状态文件，设置 `CODEX_WORKER_STATE_DIR=off` 即可关闭。
 
 </details>
 
@@ -160,10 +167,19 @@ export CODEX_WORKER_EFFORT="high"
 
 ```text
 antigravity-codex-workflow/
+├── plugin.json                        # 官方 Antigravity 插件清单
+├── mcp_config.json                    # 注册零运行时依赖的 SEP-1865 Codex Monitor MCP App
 ├── assets/
+│   ├── logo.svg
 │   ├── hero-en-light.svg / hero-en-dark.svg
 │   ├── hero-zh-light.svg / hero-zh-dark.svg
 │   └── social-preview.png
+├── mcp/
+│   ├── server.mjs                     # 零运行时依赖 MCP stdio 服务（SEP-1865）
+│   ├── store.mjs                      # 本地运行态与进程存活检测
+│   ├── log-parser.mjs                 # 有界实时 Codex CLI 日志解析器
+│   ├── app.html                       # 单文件自包含监控面板（< 1 MiB）
+│   └── ui/                            # 面板源码与 esbuild 打包脚本
 ├── skills/
 │   └── codex-worker/
 │       ├── SKILL.md
@@ -175,7 +191,8 @@ antigravity-codex-workflow/
 │       └── scripts/
 │           └── run_codex.sh
 ├── tests/
-│   └── run_codex.test.sh
+│   ├── run_codex.test.sh
+│   └── mcp_monitor.test.mjs
 ├── README.md
 ├── README.zh-CN.md
 └── LICENSE

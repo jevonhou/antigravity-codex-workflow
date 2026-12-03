@@ -38,7 +38,7 @@ Coordinate **Antigravity (Gemini)** and **OpenAI Codex CLI** with explicit role 
 2. **Never blindly accept Codex output.** Always run post-task gatekeeping (`git status --short`, `git diff --stat`, key file/image inspection, real tests/checks) before integrating. For read-only reviews, verify every finding against actual source code first and only edit files when the user has authorized fixing.
 3. **Prevent over-defensiveness and test bloat at the gate.** Include the anti-bloat guardrails from [backend.md](./references/backend.md) in every backend prompt. If Codex still adds redundant internal null-checks or mock-heavy tests, strip them before integrating or run `--mode resume --session <session_id>` to trim.
 4. **Isolate concurrent edits (caller-enforced).** `run_codex.sh` prevents nested worker re-entry, while parallel edit isolation is owned by the coordinator: whenever Antigravity and Codex edit the same repository concurrently, pass `--worktree` (exec mode) or enforce strict disjoint file ownership (e.g., frontend vs backend/scripts). For planning or review, stay strictly read-only (`--sandbox read-only` or `--mode review`).
-5. **Respect user quota, plan availability, and spend limits (agent-enforced).** Always pass `--effort` explicitly in standard calls (omitting `--effort` inherits Codex CLI config / model defaults). Omitting `--model` inherits `$CODEX_WORKER_MODEL` or the user's `~/.codex/config.toml` (`model` / `review_model`) — `run_codex.sh` does not block a Frontier model already configured locally, so confirm the effective model before automatic dispatch and pass an explicit Workhorse `--model` if the user's local default is a Frontier tier. **Never auto-invoke a high-cost Frontier L3 model (such as `gpt-6.2-astra`) without explicit user approval or explicit user request.** Batch raster image requests into a single run.
+5. **Respect user quota, plan availability, and spend limits (agent-enforced).** Always pass `--stage <plan|backend|review|trim|imagegen>` so `run_codex.sh` can apply the user's local `~/.local/state/codex-worker/presets.json` (global or per-project model/effort overrides managed in the **Codex Monitor** side pane). When a preset explicitly configures a model or effort for the target project/stage (including a Frontier model such as `gpt-6.2-astra`), treat that preset as pre-approved and omit `--model`/`--effort` so `run_codex.sh` applies it mechanically. When no preset covers that field, pass `--effort` explicitly and confirm the effective model (passing an explicit Workhorse `--model` if `~/.codex/config.toml` defaults to Frontier). **Never auto-invoke an unpreset high-cost Frontier L3 model without explicit user approval or explicit user request.** Batch raster image requests into a single run.
 
 ## Mode Routing
 
@@ -69,19 +69,23 @@ Standard calls pass `--effort` explicitly (when omitted, Codex inherits CLI conf
 Replace `<skill_dir>` with this skill's directory (e.g. `~/.gemini/config/skills/codex-worker`). Omit `--model` by default to inherit `$CODEX_WORKER_MODEL` or `~/.codex/config.toml` (pass `--model <name>` only when intentionally overriding):
 
 ```bash
-# 0. Blind independent planning (read-only; default xhigh, escalate to max for irreversible core migrations/auth/sync)
+# 0. Blind independent planning (read-only; omit --model/--effort when covered by Monitor presets)
 <skill_dir>/scripts/run_codex.sh \
   --mode exec \
+  --stage plan \
   --sandbox read-only \
   --effort xhigh \
   --cwd /path/to/repo \
   --prompt "..."
 
-# 1. Standard backend / pure-logic task (use --effort xhigh for hard concurrency/architecture)
+# 1. Standard backend / pure-logic task (use --effort xhigh for hard concurrency/architecture;
+#    optional --label sets a short title in the Codex Monitor side pane)
 <skill_dir>/scripts/run_codex.sh \
+  --stage backend \
   --cwd /path/to/repo \
   --effort high \
   --sandbox workspace-write \
+  --label "Backend: billing service" \
   --prompt "..."
 
 # 2. Resume previous session (requires --session; pass the exact `cwd:` printed in Round 1 —

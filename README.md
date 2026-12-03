@@ -18,7 +18,7 @@ If you use both tools day to day, you already know the pairing makes sense: Gemi
 3. **Defensive bloat & bad delegation**: Left unchecked, Codex pads internal helpers with redundant null-checks and mock-heavy tests — or you waste more time prompting and reviewing a 20-line edit than just making it locally.
 4. **Runaway reviews & quota surprises**: Code reviews either spiral into endless nitpick loops or silently burn your most expensive frontier model.
 
-This repo is **not** a heavy multi-agent framework and injects **nothing** into global rules or background daemons. It packages one on-demand `SKILL.md` and a zero-dependency Bash wrapper to solve those exact friction points cleanly.
+This repo is **not** a heavy multi-agent framework and injects **nothing** into global rules or Electron DOM/CDP. It ships as an official Antigravity plugin (with an optional SEP-1865 **Codex Monitor** side pane) and stays 100% compatible with standalone skill-only installs.
 
 ---
 
@@ -46,27 +46,34 @@ No need to memorize terms like "anti-bloat guardrails" or "L2 audit", and no nee
   *(Antigravity sets art direction, ratios, and negative space, batches all raster assets in one Codex `imagegen` call, and inspects them before wiring up — falling back cleanly if unavailable or if you prefer the native generator.)*
 
 <details>
-<summary>Manual CLI installation (for advanced users)</summary>
+<summary>Manual CLI installation (Plugin with Side-Pane Monitor or Skill-Only)</summary>
 
 ```bash
 git clone https://github.com/jevonhou/antigravity-codex-workflow.git && cd antigravity-codex-workflow
 
-# Run zero-token offline self-test first; abort install if anything fails
-bash tests/run_codex.test.sh && {
-  mkdir -p ~/.gemini/config/skills
-  TARGET=~/.gemini/config/skills/codex-worker
+# Run zero-token offline self-tests first; abort install if anything fails
+bash tests/run_codex.test.sh && node --test tests/mcp_monitor.test.mjs && {
+  # Recommended: install as an official Antigravity Plugin (Skill + Codex Monitor side pane, zero runtime npm deps)
+  mkdir -p ~/.gemini/config/plugins
+  TARGET=~/.gemini/config/plugins/codex-worker
   if [ -e "$TARGET" ] && [ ! -L "$TARGET" ]; then
     echo "Existing directory found at $TARGET; back it up or remove it before linking." >&2
     exit 1
   fi
   rm -f "$TARGET"
-  ln -s "$(pwd)/skills/codex-worker" "$TARGET"
+  ln -s "$(pwd)" "$TARGET"
 }
+
+# Or skill-only install (no MCP monitor)
+mkdir -p ~/.gemini/config/skills
+ln -s "$(pwd)/skills/codex-worker" ~/.gemini/config/skills/codex-worker
 
 # Or project-local install (shared inside a single repository)
 mkdir -p /path/to/your-repo/.agents/skills
 cp -R skills/codex-worker /path/to/your-repo/.agents/skills/
 ```
+
+Once installed as a plugin, open **Codex Monitor** anytime from Antigravity's right side-pane `+` menu (100% compliant SEP-1865 MCP App — no CDP injection, no client restarts, no credential access). You can view live runs grouped by conversation/project, stop active runs safely with confirmation, switch EN/ZH UI locale, and configure global or per-project model & effort presets per stage (`plan` / `backend` / `review` / `trim` / `imagegen`). Set `CODEX_WORKER_STATE_DIR=off` if you prefer to disable local run-state files.
 
 </details>
 
@@ -160,10 +167,19 @@ export CODEX_WORKER_EFFORT="high"
 
 ```text
 antigravity-codex-workflow/
+├── plugin.json                        # Official Antigravity plugin manifest
+├── mcp_config.json                    # Registers zero-dep SEP-1865 Codex Monitor MCP App
 ├── assets/
+│   ├── logo.svg
 │   ├── hero-en-light.svg / hero-en-dark.svg
 │   ├── hero-zh-light.svg / hero-zh-dark.svg
 │   └── social-preview.png
+├── mcp/
+│   ├── server.mjs                     # Zero-runtime-dep MCP stdio server (SEP-1865)
+│   ├── store.mjs                      # Local run-state & liveness store
+│   ├── log-parser.mjs                 # Bounded real-time Codex CLI log parser
+│   ├── app.html                       # Self-contained monitor UI bundle (< 1 MiB)
+│   └── ui/                            # Source & esbuild script for app.html
 ├── skills/
 │   └── codex-worker/
 │       ├── SKILL.md
@@ -175,7 +191,8 @@ antigravity-codex-workflow/
 │       └── scripts/
 │           └── run_codex.sh
 ├── tests/
-│   └── run_codex.test.sh
+│   ├── run_codex.test.sh
+│   └── mcp_monitor.test.mjs
 ├── README.md
 ├── README.zh-CN.md
 └── LICENSE

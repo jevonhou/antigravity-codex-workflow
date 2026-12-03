@@ -1,0 +1,728 @@
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { parseCodexLog, readBoundedFile, readReportFile } from './log-parser.mjs';
+
+const RUN_ID_RE = /^[A-Za-z0-9._-]+$/;
+const DEFAULT_LIMIT = 40;
+const VALID_LOCALES = new Set(['en', 'zh']);
+export const PRESET_STAGES = ['plan', 'backend', 'review', 'trim', 'imagegen'];
+const VALID_EFFORTS = new Set(['', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
+const DEFAULT_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
+const DEFAULT_MODELS = ['gpt-6.2-sol', 'gpt-6.2-astra'];
+
+function resolveCodexModelsCacheFile(env = process.env) {
+  const codexHome = String(env.CODEX_HOME || '').trim();
+  if (codexHome) return path.join(codexHome, 'models_cache.json');
+  const home = String(env.HOME || os.homedir() || '').trim();
+  if (!home) return '';
+  return path.join(home, '.codex', 'models_cache.json');
+}
+
+export function readCodexModelCatalog(env = process.env) {
+  const cacheFile = resolveCodexModelsCacheFile(env);
+  if (!cacheFile) return [];
+  try {
+    const raw = JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
+    const list = Array.isArray(raw) ? raw : Array.isArray(raw?.models) ? raw.models : [];
+    const catalog = [];
+    const seen = new Set();
+    for (const item of list) {
+      if (!item || typeof item !== 'object') continue;
+      if (item.visibility === 'hide') continue;
+      const slug = String(item.slug || item.id || item.name || '').trim();
+      if (!slug || seen.has(slug) || /[\r\n\x00-\x1f]/.test(slug)) continue;
+      seen.add(slug);
+      const displayName = String(item.display_name || item.displayName || slug).trim() || slug;
+      const rawLevels = Array.isArray(item.supported_reasoning_levels)
+        ? item.supported_reasoning_levels
+        : Array.isArray(item.reasoning_levels)
+          ? item.reasoning_levels
+          : [];
+      const efforts = rawLevels
+        .map((lvl) => (typeof lvl === 'string' ? lvl : String(lvl?.effort || '')))
+        .map((e) => e.trim())
+        .filter((e) => e && VALID_EFFORTS.has(e));
+      catalog.push({
+        slug,
+        displayName,
+        efforts: efforts.length > 0 ? Array.from(new Set(efforts)) : DEFAULT_EFFORTS.slice(),
+      });
+    }
+    return catalog;
+  } catch {
+    return [];
+  }
+}
+
+function resolvePrefsFile(stateDir) {
+  if (!stateDir) return '';
+  return path.join(path.dirname(stateDir), 'ui-prefs.json');
+}
+
+export function resolvePresetsFile(stateDir, env = process.env) {
+  if (Object.prototype.hasOwnProperty.call(env, 'CODEX_WORKER_PRESETS_FILE')) {
+    const raw = String(env.CODEX_WORKER_PRESETS_FILE || '').trim();
+    if (!raw || /^(?:off|none|0)$/i.test(raw)) return '';
+    return path.resolve(raw);
+  }
+  if (!stateDir) return '';
+  return path.join(path.dirname(stateDir), 'presets.json');
+}
+
+function emptyStageMap() {
+  const out = {};
+  for (const stage of PRESET_STAGES) {
+    out[stage] = { model: '', effort: '' };
+  }
+  return out;
+}
+
+function sanitizeModelName(raw) {
+  const val = String(raw ?? '').trim();
+  if (!val) return '';
+  if (/[\r\n\x00-\x1f]/.test(val) || val.length > 128) {
+    throw new Error(`Invalid model name: ${val.slice(0, 40)}`);
+  }
+  return val;
+}
+
+function sanitizeEffort(raw) {
+  const val = String(raw ?? '').trim();
+  if (!VALID_EFFORTS.has(val)) {
+    throw new Error(`Unsupported effort level: ${val}`);
+  }
+  return val;
+}
+
+function normalizeProjectKey(rawPath) {
+  const val = String(rawPath ?? '').trim();
+  if (!val || /[\r\n\x00-\x1f]/.test(val)) {
+    throw new Error('Project path must be a single-line absolute path');
+  }
+  if (!path.isAbsolute(val)) {
+    throw new Error(`Project path must be absolute: ${val}`);
+  }
+  const resolved = path.resolve(val);
+  return resolved.length > 1 ? resolved.replace(/\/+$/, '') : resolved;
+}
+
+function normalizeStageMap(rawStages, { strict = false } = {}) {
+  const result = emptyStageMap();
+  if (!rawStages || typeof rawStages !== 'object') return result;
+  for (const stage of PRESET_STAGES) {
+    const entry = rawStages[stage];
+    if (!entry || typeof entry !== 'object') continue;
+    if (strict) {
+      result[stage] = {
+        model: sanitizeModelName(entry.model),
+        effort: sanitizeEffort(entry.effort),
+      };
+    } else {
+      let model = '';
+      let effort = '';
+      try {
+        model = sanitizeModelName(entry.model);
+      } catch {
+        model = '';
+      }
+      try {
+        effort = sanitizeEffort(entry.effort);
+      } catch {
+        effort = '';
+      }
+      result[stage] = { model, effort };
+    }
+  }
+  return result;
+}
+
+export function readPresets(stateDir, env = process.env) {
+  const fallback = { version: 1, global: emptyStageMap(), projects: {} };
+  const presetsFile = resolvePresetsFile(stateDir, env);
+  if (!presetsFile) return fallback;
+  try {
+    const raw = JSON.parse(fs.readFileSync(presetsFile, 'utf8'));
+    if (!raw || typeof raw !== 'object') return fallback;
+    const projects = {};
+    if (raw.projects && typeof raw.projects === 'object') {
+      for (const [rawKey, entry] of Object.entries(raw.projects)) {
+        if (!entry || typeof entry !== 'object') continue;
+        let key;
+        try {
+          key = normalizeProjectKey(rawKey);
+        } catch {
+          continue;
+        }
+        const label =
+          typeof entry.label === 'string' && entry.label.trim()
+            ? entry.label.trim().slice(0, 80)
+            : path.basename(key) || key;
+        projects[key] = {
+          label,
+          stages: normalizeStageMap(entry.stages, { strict: false }),
+        };
+      }
+    }
+    return {
+      version: 1,
+      global: normalizeStageMap(raw.global, { strict: false }),
+      projects,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+function isPlainObject(val) {
+  return Boolean(val) && typeof val === 'object' && !Array.isArray(val);
+}
+
+export function writePresets(stateDir, payload, env = process.env) {
+  const presetsFile = resolvePresetsFile(stateDir, env);
+  if (!presetsFile) {
+    throw new Error('Presets file is disabled; cannot save presets');
+  }
+  if (!isPlainObject(payload) || !isPlainObject(payload.global) || !isPlainObject(payload.projects)) {
+    throw new Error('Invalid presets payload: global and projects objects are required');
+  }
+  const normalized = {
+    version: 1,
+    global: normalizeStageMap(payload.global, { strict: true }),
+    projects: {},
+  };
+  for (const [rawKey, entry] of Object.entries(payload.projects)) {
+    if (!isPlainObject(entry)) {
+      throw new Error(`Invalid project preset entry for ${rawKey}`);
+    }
+    const key = normalizeProjectKey(rawKey);
+    const label =
+      typeof entry.label === 'string' && entry.label.trim()
+        ? entry.label.trim().replace(/[\r\n\x00-\x1f]/g, ' ').slice(0, 80)
+        : path.basename(key) || key;
+    if (entry.stages !== undefined && !isPlainObject(entry.stages)) {
+      throw new Error(`Invalid stages object for ${rawKey}`);
+    }
+    normalized.projects[key] = {
+      label,
+      stages: normalizeStageMap(entry.stages, { strict: true }),
+    };
+  }
+  const dir = path.dirname(presetsFile);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const tmp = path.join(dir, `.presets.${process.pid}.${Date.now()}.tmp`);
+  fs.writeFileSync(tmp, `${JSON.stringify(normalized, null, 2)}\n`, {
+    encoding: 'utf8',
+    mode: 0o600,
+  });
+  fs.renameSync(tmp, presetsFile);
+  return normalized;
+}
+
+export function getPresetsSnapshot(stateDir, env = process.env) {
+  const presets = readPresets(stateDir, env);
+  const listed = listRuns(stateDir, { limit: 100 });
+  const projectsMap = new Map();
+  const catalogEntries = readCodexModelCatalog(env);
+  const catalogMap = new Map();
+  for (const entry of catalogEntries) {
+    catalogMap.set(entry.slug, entry);
+  }
+  if (catalogMap.size === 0) {
+    for (const slug of DEFAULT_MODELS) {
+      catalogMap.set(slug, { slug, displayName: slug, efforts: DEFAULT_EFFORTS.slice() });
+    }
+  }
+
+  const ensureModel = (slug) => {
+    const clean = String(slug || '').trim();
+    if (!clean || catalogMap.has(clean)) return;
+    catalogMap.set(clean, { slug: clean, displayName: clean, efforts: DEFAULT_EFFORTS.slice() });
+  };
+
+  for (const [projPath, entry] of Object.entries(presets.projects)) {
+    projectsMap.set(projPath, entry.label || path.basename(projPath) || projPath);
+    for (const stage of PRESET_STAGES) {
+      if (entry.stages?.[stage]?.model) ensureModel(entry.stages[stage].model);
+    }
+  }
+  for (const stage of PRESET_STAGES) {
+    if (presets.global?.[stage]?.model) ensureModel(presets.global[stage].model);
+  }
+  for (const run of listed.runs) {
+    if (run.model) ensureModel(run.model);
+    if (run.cwd && path.isAbsolute(run.cwd)) {
+      const key = run.cwd.length > 1 ? run.cwd.replace(/\/+$/, '') : run.cwd;
+      if (!projectsMap.has(key)) {
+        projectsMap.set(key, run.projectName || path.basename(key) || key);
+      }
+    }
+  }
+
+  const knownProjects = Array.from(projectsMap.entries()).map(([projPath, label]) => ({
+    path: projPath,
+    label,
+    configured: Object.prototype.hasOwnProperty.call(presets.projects, projPath),
+  }));
+
+  const modelCatalog = Array.from(catalogMap.values());
+  return {
+    presetsFile: resolvePresetsFile(stateDir, env),
+    stages: PRESET_STAGES,
+    presets,
+    knownProjects,
+    modelCatalog,
+    knownModels: modelCatalog.map((m) => m.slug),
+  };
+}
+
+function normalizeWhitespace(text) {
+  return String(text || '').trim().replace(/\s+/g, ' ');
+}
+
+export function isWrapperInvocationCommand(cmd) {
+  const norm = normalizeWhitespace(cmd);
+  if (!norm) return false;
+  const idx = norm.search(/(?:^|\/)run_codex\.sh(?:\s|$)/);
+  if (idx === -1) return false;
+  const rawBefore = norm.slice(0, idx);
+  if (!rawBefore) return true;
+  // Strip optional leading `env [VAR=VAL ...]` and shell launcher (`/bin/bash -e ...`).
+  const rest = rawBefore.replace(
+    /^(?:(?:\/[^\s/]+)*\/)?(?:env\s+(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*)?(?:(?:\/[^\s/]+)*\/)?(?:ba|z|da|a)?sh(?:\s+-[A-Za-z-]+)*(?:\s+--)?\s+/,
+    '',
+  );
+  if (!rest) return true;
+  // Direct executable or shell-launched script path (supports spaces inside directory names).
+  const candidate = rest.endsWith('/') ? `${rest}run_codex.sh` : `${rest}/run_codex.sh`;
+  try {
+    return fs.existsSync(candidate);
+  } catch {
+    return false;
+  }
+}
+
+function verifyRunWrapperProcess(pid, { expectedStartTime = '' } = {}) {
+  if (!Number.isInteger(pid) || pid <= 1 || pid === process.pid) return false;
+  if (!isProcessAlive(pid)) return false;
+  try {
+    const cmd = execFileSync('ps', ['-p', String(pid), '-o', 'command='], {
+      encoding: 'utf8',
+      timeout: 2000,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+    if (!cmd || !isWrapperInvocationCommand(cmd)) return false;
+    if (expectedStartTime) {
+      const actualStart = normalizeWhitespace(
+        execFileSync('ps', ['-p', String(pid), '-o', 'lstart='], {
+          encoding: 'utf8',
+          timeout: 2000,
+          stdio: ['ignore', 'pipe', 'ignore'],
+        }),
+      );
+      if (!actualStart || actualStart !== normalizeWhitespace(expectedStartTime)) {
+        return false;
+      }
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function stopRun(stateDir, runId, { verifyProcess = verifyRunWrapperProcess } = {}) {
+  if (!stateDir || typeof runId !== 'string' || !RUN_ID_RE.test(runId)) {
+    return { stopped: false, reason: 'invalid_run_id' };
+  }
+  const filePath = path.join(stateDir, `${runId}.json`);
+  const record = readJsonRecord(filePath);
+  if (!record || record.version !== 1 || record.runId !== runId) {
+    return { stopped: false, reason: 'not_found' };
+  }
+  const effectiveStatus = deriveEffectiveStatus(record);
+  if (effectiveStatus !== 'running') {
+    return { stopped: false, reason: 'not_running', status: effectiveStatus };
+  }
+  const pid = Number.isInteger(record.wrapperPid) ? record.wrapperPid : null;
+  const expectedStartTime = typeof record.wrapperStartTime === 'string' ? record.wrapperStartTime : '';
+  if (!pid || !verifyProcess(pid, { expectedStartTime })) {
+    return { stopped: false, reason: 'process_mismatch' };
+  }
+  try {
+    process.kill(pid, 'SIGTERM');
+    return { stopped: true, pid };
+  } catch (err) {
+    if (err && err.code === 'ESRCH') {
+      return { stopped: false, reason: 'not_running' };
+    }
+    return { stopped: false, reason: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+export function readUiPrefs(stateDir) {
+  const prefsFile = resolvePrefsFile(stateDir);
+  if (!prefsFile) return { locale: '' };
+  try {
+    const raw = JSON.parse(fs.readFileSync(prefsFile, 'utf8'));
+    const locale = typeof raw?.locale === 'string' && VALID_LOCALES.has(raw.locale) ? raw.locale : '';
+    return { locale };
+  } catch {
+    return { locale: '' };
+  }
+}
+
+export function writeUiPrefs(stateDir, patch = {}) {
+  const prefsFile = resolvePrefsFile(stateDir);
+  if (!prefsFile) return { locale: '' };
+  const current = readUiPrefs(stateDir);
+  const next = { ...current };
+  if (typeof patch.locale === 'string') {
+    if (!VALID_LOCALES.has(patch.locale)) {
+      throw new Error(`Unsupported locale: ${patch.locale}`);
+    }
+    next.locale = patch.locale;
+  }
+  const dir = path.dirname(prefsFile);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const tmp = path.join(dir, `.ui-prefs.${process.pid}.${Date.now()}.tmp`);
+  fs.writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
+  fs.renameSync(tmp, prefsFile);
+  return next;
+}
+
+export function resolveStateDir(env = process.env) {
+  if (Object.prototype.hasOwnProperty.call(env, 'CODEX_WORKER_STATE_DIR')) {
+    const raw = String(env.CODEX_WORKER_STATE_DIR || '').trim();
+    if (!raw || /^(?:off|none|0)$/i.test(raw)) return '';
+    return path.resolve(raw);
+  }
+  const xdgState = String(env.XDG_STATE_HOME || '').trim();
+  if (xdgState) {
+    return path.join(xdgState, 'codex-worker', 'runs');
+  }
+  const home = String(env.HOME || os.homedir() || '').trim();
+  if (!home) return '';
+  return path.join(home, '.local', 'state', 'codex-worker', 'runs');
+}
+
+export function isProcessAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    if (err && err.code === 'EPERM') return true;
+    return false;
+  }
+}
+
+function readJsonRecord(filePath) {
+  try {
+    const raw = fs.readFileSync(filePath, 'utf8');
+    const data = JSON.parse(raw);
+    if (!data || typeof data !== 'object' || typeof data.runId !== 'string') {
+      return null;
+    }
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+function deriveEffectiveStatus(record) {
+  const rawStatus = String(record.status || 'unknown');
+  if (rawStatus !== 'running') return rawStatus;
+  const pid = Number.isInteger(record.wrapperPid) ? record.wrapperPid : record.childPid;
+  if (Number.isInteger(pid) && pid > 0 && !isProcessAlive(pid)) {
+    return 'stale';
+  }
+  return 'running';
+}
+
+function computeDurationMs(record, effectiveStatus, nowMs, logMtimeMs = null) {
+  const startMs = Date.parse(record.startedAt || '');
+  if (!Number.isFinite(startMs)) return null;
+  if (effectiveStatus === 'running') {
+    return Math.max(0, nowMs - startMs);
+  }
+  const endMs = Date.parse(record.finishedAt || record.updatedAt || '');
+  if (effectiveStatus === 'stale' && Number.isFinite(logMtimeMs) && logMtimeMs > startMs) {
+    return Math.max(0, logMtimeMs - startMs);
+  }
+  if (!Number.isFinite(endMs)) return null;
+  return Math.max(0, endMs - startMs);
+}
+
+function pickTitle(record) {
+  const label = String(record.label || '').trim();
+  if (label) return label;
+  const preview = String(record.promptPreview || '').trim();
+  if (preview) return preview;
+  const mode = String(record.mode || 'exec').trim();
+  const project = record.cwd ? path.basename(record.cwd) : '';
+  return project ? `${mode} · ${project}` : `codex ${mode}`;
+}
+
+function buildRunSummary(record, nowMs, { supersededLog = false, supersededOut = false } = {}) {
+  const effectiveStatus = deriveEffectiveStatus(record);
+  const bounded = supersededLog
+    ? { head: '', tail: '', truncated: false, size: 0, mtimeMs: null, exists: false }
+    : readBoundedFile(record.logFile);
+  const parsed = bounded.exists
+    ? parseCodexLog(bounded, { cwd: record.cwd || '' })
+    : {
+        header: { workdir: '', model: '', sandbox: '', effort: '', sessionId: '' },
+        phase: effectiveStatus === 'running' ? 'starting' : effectiveStatus,
+        currentActivity:
+          effectiveStatus === 'running'
+            ? 'Starting Codex worker…'
+            : effectiveStatus === 'stale'
+              ? 'Process exited unexpectedly'
+              : '',
+        commandCount: 0,
+        editedFiles: [],
+        tokensUsed: null,
+        events: [],
+        tailLines: [],
+      };
+
+  const effectiveCwd = parsed.header.workdir || record.cwd || '';
+  const effectiveModel = record.model || parsed.header.model || '';
+  const effectiveEffort = record.effort || parsed.header.effort || '';
+  const effectiveSandbox = parsed.header.sandbox || record.sandbox || '';
+  const effectiveSession = record.sessionId || parsed.header.sessionId || '';
+  const effectiveTokens =
+    typeof record.tokensUsed === 'number' ? record.tokensUsed : parsed.tokensUsed;
+
+  const projectName =
+    effectiveCwd && effectiveCwd !== '(session default)' ? path.basename(effectiveCwd) : '';
+
+  const conversationId = String(record.conversationId || '').trim();
+  const conversationTitle = String(record.conversationTitle || '').trim();
+  const taskName = String(record.task || '').trim();
+
+  let groupKind = 'project';
+  let groupKey = effectiveCwd ? `project:${effectiveCwd}` : 'project:unknown';
+  let groupTitle = projectName || effectiveCwd || 'Workspace';
+
+  if (taskName) {
+    groupKind = 'task';
+    groupKey = `task:${taskName}`;
+    groupTitle = taskName;
+  } else if (conversationId) {
+    groupKind = 'conversation';
+    groupKey = `conv:${conversationId}`;
+    groupTitle = conversationTitle || projectName || `Session ${conversationId.slice(0, 8)}`;
+  }
+
+  let activity = parsed.currentActivity;
+  if (effectiveStatus === 'ok') {
+    activity =
+      parsed.editedFiles.length > 0
+        ? `Completed · ${parsed.editedFiles.length} file${parsed.editedFiles.length === 1 ? '' : 's'} touched`
+        : parsed.commandCount > 0
+          ? `Completed · ${parsed.commandCount} command${parsed.commandCount === 1 ? '' : 's'} ran`
+          : 'Completed';
+  } else if (effectiveStatus === 'interrupted') {
+    activity = `Interrupted (exit ${record.exitCode ?? '—'})`;
+  } else if (effectiveStatus === 'failed') {
+    activity = `Failed (exit ${record.exitCode ?? '—'})`;
+  } else if (effectiveStatus === 'stale') {
+    activity = 'Stopped unexpectedly (no live process)';
+  }
+
+  return {
+    summary: {
+      runId: record.runId,
+      title: pickTitle(record),
+      label: record.label || '',
+      promptPreview: record.promptPreview || '',
+      mode: record.mode || 'exec',
+      stage: record.stage || '',
+      model: effectiveModel,
+      effort: effectiveEffort,
+      sandbox: effectiveSandbox,
+      cwd: effectiveCwd,
+      projectName,
+      task: taskName,
+      conversationId,
+      conversationTitle,
+      groupKey,
+      groupTitle,
+      groupKind,
+      sessionId: effectiveSession,
+      status: effectiveStatus,
+      phase: effectiveStatus === 'running' ? parsed.phase : effectiveStatus,
+      exitCode: record.exitCode ?? null,
+      tokensUsed: effectiveTokens,
+      commandCount: parsed.commandCount,
+      editedFileCount: parsed.editedFiles.length,
+      currentActivity: activity,
+      startedAt: record.startedAt || '',
+      finishedAt: record.finishedAt || null,
+      durationMs: computeDurationMs(
+        record,
+        effectiveStatus,
+        nowMs,
+        supersededLog ? null : bounded.mtimeMs,
+      ),
+    },
+    detail: {
+      editedFiles: parsed.editedFiles,
+      events: parsed.events,
+      tailLines: parsed.tailLines,
+      logTruncated: bounded.truncated,
+      logBytes: bounded.size,
+      logFile: record.logFile || '',
+      outFile: record.outFile || '',
+      report:
+        effectiveStatus === 'running' || supersededOut ? '' : readReportFile(record.outFile),
+    },
+  };
+}
+
+export function listRuns(stateDir, { limit = DEFAULT_LIMIT, nowMs = Date.now() } = {}) {
+  const result = {
+    stateDir,
+    updatedAt: new Date(nowMs).toISOString(),
+    prefs: readUiPrefs(stateDir),
+    counts: { total: 0, running: 0, ok: 0, failed: 0, other: 0 },
+    runs: [],
+  };
+  if (!stateDir || !fs.existsSync(stateDir)) return result;
+
+  let entries;
+  try {
+    entries = fs.readdirSync(stateDir);
+  } catch {
+    return result;
+  }
+
+  const records = [];
+  const latestByLog = new Map();
+  const latestByOut = new Map();
+  const isNewerRecord = (a, b) => {
+    const cmp = String(a.startedAt || '').localeCompare(String(b.startedAt || ''));
+    if (cmp !== 0) return cmp > 0;
+    return String(a.runId || '').localeCompare(String(b.runId || '')) > 0;
+  };
+  for (const name of entries) {
+    if (!name.endsWith('.json') || name.startsWith('.')) continue;
+    const record = readJsonRecord(path.join(stateDir, name));
+    if (!record) continue;
+    records.push(record);
+    if (record.logFile) {
+      const prev = latestByLog.get(record.logFile);
+      if (!prev || isNewerRecord(record, prev)) latestByLog.set(record.logFile, record);
+    }
+    if (record.outFile) {
+      const prev = latestByOut.get(record.outFile);
+      if (!prev || isNewerRecord(record, prev)) latestByOut.set(record.outFile, record);
+    }
+  }
+
+  const summaries = [];
+  for (const record of records) {
+    const supersededLog = Boolean(
+      record.logFile && latestByLog.get(record.logFile)?.runId !== record.runId,
+    );
+    const supersededOut = Boolean(
+      record.outFile && latestByOut.get(record.outFile)?.runId !== record.runId,
+    );
+    const { summary } = buildRunSummary(record, nowMs, { supersededLog, supersededOut });
+    summaries.push(summary);
+  }
+
+  summaries.sort((a, b) => {
+    const aRunning = a.status === 'running' ? 0 : 1;
+    const bRunning = b.status === 'running' ? 0 : 1;
+    if (aRunning !== bRunning) return aRunning - bRunning;
+    return String(b.startedAt).localeCompare(String(a.startedAt));
+  });
+
+  for (const item of summaries) {
+    result.counts.total += 1;
+    if (item.status === 'running') result.counts.running += 1;
+    else if (item.status === 'ok') result.counts.ok += 1;
+    else if (item.status === 'failed') result.counts.failed += 1;
+    else result.counts.other += 1;
+  }
+
+  const clampedLimit = Math.max(1, Math.min(200, Number(limit) || DEFAULT_LIMIT));
+  result.runs = summaries.slice(0, clampedLimit);
+  return result;
+}
+
+export function getRunDetail(stateDir, runId, { nowMs = Date.now() } = {}) {
+  if (!stateDir || typeof runId !== 'string' || !RUN_ID_RE.test(runId)) {
+    return null;
+  }
+  const filePath = path.join(stateDir, `${runId}.json`);
+  const record = readJsonRecord(filePath);
+  if (!record) return null;
+  let supersededLog = false;
+  let supersededOut = false;
+  if (record.logFile || record.outFile) {
+    const isNewer = (other) => {
+      const cmp = String(other.startedAt || '').localeCompare(String(record.startedAt || ''));
+      if (cmp !== 0) return cmp > 0;
+      return String(other.runId || '').localeCompare(String(record.runId || '')) > 0;
+    };
+    try {
+      for (const name of fs.readdirSync(stateDir)) {
+        if (!name.endsWith('.json') || name.startsWith('.')) continue;
+        const other = readJsonRecord(path.join(stateDir, name));
+        if (!other || other.runId === record.runId || !isNewer(other)) continue;
+        if (record.logFile && other.logFile === record.logFile) supersededLog = true;
+        if (record.outFile && other.outFile === record.outFile) supersededOut = true;
+        if (supersededLog && supersededOut) break;
+      }
+    } catch {
+      // Ignore directory read errors.
+    }
+  }
+  const { summary, detail } = buildRunSummary(record, nowMs, { supersededLog, supersededOut });
+  return { ...summary, ...detail };
+}
+
+export function clearFinishedRuns(stateDir) {
+  if (!stateDir || !fs.existsSync(stateDir)) {
+    return { removed: 0, kept: 0 };
+  }
+  let entries;
+  try {
+    entries = fs.readdirSync(stateDir);
+  } catch {
+    return { removed: 0, kept: 0 };
+  }
+
+  const clearableStatuses = new Set(['ok', 'failed', 'interrupted', 'stale']);
+  let removed = 0;
+  let kept = 0;
+  for (const name of entries) {
+    if (!name.endsWith('.json') || name.startsWith('.')) continue;
+    const filePath = path.join(stateDir, name);
+    const record = readJsonRecord(filePath);
+    if (!record || record.version !== 1 || `${record.runId}.json` !== name) {
+      // Never delete unrelated or malformed JSON files in the directory.
+      continue;
+    }
+    const effectiveStatus = deriveEffectiveStatus(record);
+    if (effectiveStatus === 'running') {
+      kept += 1;
+      continue;
+    }
+    if (!clearableStatuses.has(effectiveStatus)) {
+      kept += 1;
+      continue;
+    }
+    try {
+      fs.unlinkSync(filePath);
+      removed += 1;
+    } catch {
+      // Ignore already-deleted files.
+    }
+  }
+  return { removed, kept };
+}

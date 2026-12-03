@@ -10,6 +10,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
       - name: Run wrapper tests (Linux Bash)
         run: bash tests/run_codex.test.sh
 
@@ -21,3 +24,17 @@ jobs:
         run: |
           /bin/bash --version
           /bin/bash tests/run_codex.test.sh
+
+  test-mcp-monitor:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        node: ["18.13.0", "20", "24"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Run MCP Monitor tests (zero runtime deps)
+        run: node --test tests/mcp_monitor.test.mjs

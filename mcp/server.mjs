@@ -1,0 +1,530 @@
+#!/usr/bin/env node
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  clearFinishedRuns,
+  getPresetsSnapshot,
+  getRunDetail,
+  listRuns,
+  resolveStateDir,
+  stopRun,
+  writePresets,
+  writeUiPrefs,
+} from './store.mjs';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const SERVER_INFO = {
+  name: 'codex-worker-monitor',
+  version: '0.1.0',
+};
+
+const SUPPORTED_PROTOCOL_VERSIONS = new Set([
+  '2025-11-25',
+  '2025-06-18',
+  '2025-03-26',
+  '2024-11-05',
+]);
+const DEFAULT_PROTOCOL_VERSION = '2025-11-25';
+
+const APP_URI = 'ui://codex-monitor/app.html';
+const APP_MIME = 'text/html;profile=mcp-app';
+const DEFAULT_APP_HTML_PATH = path.join(__dirname, 'app.html');
+
+function resolveAppHtmlPath(env = process.env) {
+  const override = String(env.CODEX_MONITOR_APP_HTML || '').trim();
+  return override ? path.resolve(override) : DEFAULT_APP_HTML_PATH;
+}
+
+function buildToolsList() {
+  return [
+    {
+      name: 'open_codex_monitor',
+      title: 'Codex Monitor',
+      description:
+        'Open the Codex Worker monitor side panel showing live and recent local Codex CLI runs.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          limit: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 200,
+            description: 'Maximum number of recent runs to include (default: 40).',
+          },
+        },
+        additionalProperties: false,
+      },
+      _meta: {
+        ui: {
+          resourceUri: APP_URI,
+        },
+        'com.google.antigravity/ui': {
+          entrypoints: [{ type: 'aux_pane', title: 'Codex Monitor' }],
+        },
+      },
+    },
+    {
+      name: 'codex_monitor_list_runs',
+      title: 'List Codex runs',
+      description: 'Return live and recent Codex Worker runs for the monitor UI.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          limit: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 200,
+          },
+        },
+        additionalProperties: false,
+      },
+      _meta: {
+        ui: {
+          visibility: ['app'],
+        },
+      },
+    },
+    {
+      name: 'codex_monitor_get_run',
+      title: 'Get Codex run detail',
+      description: 'Return activity timeline, touched files, log tail, and report for one run.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          runId: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 128,
+          },
+        },
+        required: ['runId'],
+        additionalProperties: false,
+      },
+      _meta: {
+        ui: {
+          visibility: ['app'],
+        },
+      },
+    },
+    {
+      name: 'codex_monitor_clear_history',
+      title: 'Clear finished Codex runs',
+      description: 'Remove finished run metadata entries while keeping active runs untouched.',
+      inputSchema: {
+        type: 'object',
+        properties: {},
+        additionalProperties: false,
+      },
+      _meta: {
+        ui: {
+          visibility: ['app'],
+        },
+      },
+    },
+    {
+      name: 'codex_monitor_set_prefs',
+      title: 'Update Codex Monitor UI preferences',
+      description: 'Persist monitor UI preferences such as display locale.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          locale: {
+            type: 'string',
+            enum: ['en', 'zh'],
+          },
+        },
+        required: ['locale'],
+        additionalProperties: false,
+      },
+      _meta: {
+        ui: {
+          visibility: ['app'],
+        },
+      },
+    },
+    {
+      name: 'codex_monitor_get_presets',
+      title: 'Get Codex model and effort presets',
+      description: 'Read global and per-project model/effort stage presets for the monitor UI.',
+      inputSchema: {
+        type: 'object',
+        properties: {},
+        additionalProperties: false,
+      },
+      _meta: {
+        ui: {
+          visibility: ['app'],
+        },
+      },
+    },
+    {
+      name: 'codex_monitor_save_presets',
+      title: 'Save Codex model and effort presets',
+      description: 'Validate and persist global and per-project stage presets.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          global: { type: 'object' },
+          projects: { type: 'object' },
+        },
+        required: ['global', 'projects'],
+        additionalProperties: false,
+      },
+      _meta: {
+        ui: {
+          visibility: ['app'],
+        },
+      },
+    },
+    {
+      name: 'codex_monitor_stop_run',
+      title: 'Stop a running Codex task',
+      description: 'Safely send SIGTERM to a verified running run_codex.sh wrapper process.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          runId: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 128,
+          },
+        },
+        required: ['runId'],
+        additionalProperties: false,
+      },
+      _meta: {
+        ui: {
+          visibility: ['app'],
+        },
+      },
+    },
+  ];
+}
+
+function buildResourcesList() {
+  return [
+    {
+      uri: APP_URI,
+      name: 'Codex Worker Monitor',
+      description: 'Interactive side-pane monitor for local Codex Worker runs.',
+      mimeType: APP_MIME,
+      _meta: {
+        ui: {
+          prefersBorder: false,
+        },
+      },
+    },
+  ];
+}
+
+function formatSummaryLine(snapshot) {
+  const { counts } = snapshot;
+  if (counts.total === 0) {
+    return 'Codex Monitor ready — no runs recorded yet.';
+  }
+  const parts = [];
+  if (counts.running > 0) parts.push(`${counts.running} running`);
+  if (counts.ok > 0) parts.push(`${counts.ok} completed`);
+  if (counts.failed > 0) parts.push(`${counts.failed} failed`);
+  if (counts.other > 0) parts.push(`${counts.other} other`);
+  return `Codex Monitor: ${parts.join(', ')} (${counts.total} total).`;
+}
+
+export function handleRequest(request, env = process.env) {
+  if (!request || typeof request !== 'object') {
+    return {
+      jsonrpc: '2.0',
+      id: null,
+      error: { code: -32600, message: 'Invalid Request' },
+    };
+  }
+
+  const { id, method, params = {} } = request;
+  const isNotification = id === undefined;
+
+  if (method === 'notifications/initialized' || method === 'notifications/cancelled') {
+    return null;
+  }
+
+  if (isNotification) {
+    return null;
+  }
+
+  const ok = (result) => ({ jsonrpc: '2.0', id, result });
+  const fail = (code, message) => ({ jsonrpc: '2.0', id, error: { code, message } });
+
+  try {
+    if (method === 'initialize') {
+      const requestedVersion =
+        typeof params.protocolVersion === 'string' ? params.protocolVersion : '';
+      const negotiatedVersion = SUPPORTED_PROTOCOL_VERSIONS.has(requestedVersion)
+        ? requestedVersion
+        : DEFAULT_PROTOCOL_VERSION;
+      return ok({
+        protocolVersion: negotiatedVersion,
+        capabilities: {
+          tools: {},
+          resources: {},
+        },
+        serverInfo: SERVER_INFO,
+      });
+    }
+
+    if (method === 'ping') {
+      return ok({});
+    }
+
+    if (method === 'tools/list') {
+      return ok({ tools: buildToolsList() });
+    }
+
+    if (method === 'resources/list') {
+      return ok({ resources: buildResourcesList() });
+    }
+
+    if (method === 'resources/read') {
+      const uri = params && typeof params.uri === 'string' ? params.uri : '';
+      if (uri !== APP_URI) {
+        return fail(-32002, `Unknown resource URI: ${uri}`);
+      }
+      const htmlPath = resolveAppHtmlPath(env);
+      if (!fs.existsSync(htmlPath)) {
+        return fail(-32603, `Monitor UI bundle not found at ${htmlPath}`);
+      }
+      const html = fs.readFileSync(htmlPath, 'utf8');
+      return ok({
+        contents: [
+          {
+            uri: APP_URI,
+            mimeType: APP_MIME,
+            text: html,
+            _meta: {
+              ui: {
+                prefersBorder: false,
+              },
+            },
+          },
+        ],
+      });
+    }
+
+    if (method === 'tools/call') {
+      const name = params && typeof params.name === 'string' ? params.name : '';
+      const args =
+        params && params.arguments && typeof params.arguments === 'object'
+          ? params.arguments
+          : {};
+      const stateDir = resolveStateDir(env);
+
+      if (name === 'open_codex_monitor' || name === 'codex_monitor_list_runs') {
+        const snapshot = listRuns(stateDir, { limit: args.limit });
+        return ok({
+          content: [{ type: 'text', text: formatSummaryLine(snapshot) }],
+          structuredContent: snapshot,
+        });
+      }
+
+      if (name === 'codex_monitor_get_run') {
+        const runId = typeof args.runId === 'string' ? args.runId : '';
+        const detail = getRunDetail(stateDir, runId);
+        if (!detail) {
+          return ok({
+            isError: true,
+            content: [{ type: 'text', text: `Run not found: ${runId}` }],
+            structuredContent: { error: 'not_found', runId },
+          });
+        }
+        return ok({
+          content: [
+            {
+              type: 'text',
+              text: `${detail.title} [${detail.status}] (${detail.model || 'default'})`,
+            },
+          ],
+          structuredContent: detail,
+        });
+      }
+
+      if (name === 'codex_monitor_clear_history') {
+        const cleared = clearFinishedRuns(stateDir);
+        const snapshot = listRuns(stateDir);
+        return ok({
+          content: [
+            {
+              type: 'text',
+              text: `Cleared ${cleared.removed} finished run(s); ${cleared.kept} active kept.`,
+            },
+          ],
+          structuredContent: { ...cleared, snapshot },
+        });
+      }
+
+      if (name === 'codex_monitor_set_prefs') {
+        const locale = typeof args.locale === 'string' ? args.locale : '';
+        if (locale !== 'en' && locale !== 'zh') {
+          return ok({
+            isError: true,
+            content: [{ type: 'text', text: `Invalid locale: ${locale}` }],
+            structuredContent: { error: 'invalid_locale' },
+          });
+        }
+        const prefs = writeUiPrefs(stateDir, { locale });
+        return ok({
+          content: [{ type: 'text', text: `Monitor locale set to ${prefs.locale}.` }],
+          structuredContent: { prefs },
+        });
+      }
+
+      if (name === 'codex_monitor_get_presets') {
+        const presetData = getPresetsSnapshot(stateDir, env);
+        return ok({
+          content: [{ type: 'text', text: `Loaded presets (${Object.keys(presetData.presets.projects).length} project override(s)).` }],
+          structuredContent: presetData,
+        });
+      }
+
+      if (name === 'codex_monitor_save_presets') {
+        try {
+          writePresets(stateDir, { global: args.global, projects: args.projects }, env);
+          const presetData = getPresetsSnapshot(stateDir, env);
+          return ok({
+            content: [{ type: 'text', text: 'Saved Codex Worker presets.' }],
+            structuredContent: presetData,
+          });
+        } catch (err) {
+          return ok({
+            isError: true,
+            content: [{ type: 'text', text: err instanceof Error ? err.message : String(err) }],
+            structuredContent: { error: 'invalid_presets', message: err instanceof Error ? err.message : String(err) },
+          });
+        }
+      }
+
+      if (name === 'codex_monitor_stop_run') {
+        const runId = typeof args.runId === 'string' ? args.runId : '';
+        const res = stopRun(stateDir, runId);
+        const snapshot = listRuns(stateDir);
+        if (!res.stopped) {
+          return ok({
+            isError: true,
+            content: [{ type: 'text', text: `Could not stop run (${res.reason}).` }],
+            structuredContent: { ...res, snapshot },
+          });
+        }
+        return ok({
+          content: [{ type: 'text', text: `Sent SIGTERM to run ${runId} (pid ${res.pid}).` }],
+          structuredContent: { ...res, snapshot },
+        });
+      }
+
+      return fail(-32601, `Unknown tool: ${name}`);
+    }
+
+    return fail(-32601, `Method not found: ${method}`);
+  } catch (err) {
+    return fail(-32603, err instanceof Error ? err.message : String(err));
+  }
+}
+
+function startStdioServer() {
+  let buffer = Buffer.alloc(0);
+  let framingMode = null; // 'lsp' | 'ndjson'
+
+  function writeMessage(message) {
+    const json = JSON.stringify(message);
+    if (framingMode === 'lsp') {
+      const bytes = Buffer.byteLength(json, 'utf8');
+      process.stdout.write(`Content-Length: ${bytes}\r\n\r\n${json}`);
+    } else {
+      process.stdout.write(`${json}\n`);
+    }
+  }
+
+  function dispatchRawJson(raw) {
+    const trimmed = raw.trim();
+    if (!trimmed) return;
+    let parsed;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      writeMessage({
+        jsonrpc: '2.0',
+        id: null,
+        error: { code: -32700, message: 'Parse error' },
+      });
+      return;
+    }
+    const response = handleRequest(parsed, process.env);
+    if (response) {
+      writeMessage(response);
+    }
+  }
+
+  function drainBuffer() {
+    while (buffer.length > 0) {
+      if (!framingMode) {
+        const preview = buffer.slice(0, 64).toString('utf8');
+        if (/^\s*Content-Length:/i.test(preview)) {
+          framingMode = 'lsp';
+        } else if (/^\s*[\[{]/.test(preview)) {
+          framingMode = 'ndjson';
+        } else if (preview.includes('\n')) {
+          framingMode = 'ndjson';
+        } else {
+          return;
+        }
+      }
+
+      if (framingMode === 'lsp') {
+        const sepIdx = buffer.indexOf('\r\n\r\n');
+        if (sepIdx === -1) return;
+        const headerText = buffer.slice(0, sepIdx).toString('utf8');
+        const match = /Content-Length:\s*(\d+)/i.exec(headerText);
+        if (!match) {
+          buffer = buffer.slice(sepIdx + 4);
+          continue;
+        }
+        const length = Number.parseInt(match[1], 10);
+        const total = sepIdx + 4 + length;
+        if (buffer.length < total) return;
+        const payload = buffer.slice(sepIdx + 4, total).toString('utf8');
+        buffer = buffer.slice(total);
+        dispatchRawJson(payload);
+      } else {
+        const nlIdx = buffer.indexOf(0x0a);
+        if (nlIdx === -1) return;
+        const line = buffer.slice(0, nlIdx).toString('utf8');
+        buffer = buffer.slice(nlIdx + 1);
+        dispatchRawJson(line);
+      }
+    }
+  }
+
+  process.stdin.on('data', (chunk) => {
+    buffer = Buffer.concat([buffer, chunk]);
+    drainBuffer();
+  });
+
+  process.stdin.on('end', () => {
+    if (framingMode !== 'lsp' && buffer.length > 0) {
+      dispatchRawJson(buffer.toString('utf8'));
+      buffer = Buffer.alloc(0);
+    }
+  });
+}
+
+function isMainEntry() {
+  if (!process.argv[1]) return false;
+  try {
+    return fs.realpathSync(process.argv[1]) === fs.realpathSync(__filename);
+  } catch {
+    return path.resolve(process.argv[1]) === __filename;
+  }
+}
+
+if (isMainEntry()) {
+  startStdioServer();
+}

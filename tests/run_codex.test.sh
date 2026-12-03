@@ -14,6 +14,8 @@ trap 'rm -rf -- "$TMP_ROOT"' EXIT
 
 # Keep all default wrapper temp files contained inside TMP_ROOT so the test leaves no leftovers.
 export TMPDIR="$TMP_ROOT"
+# Disable state tracking by default so unrelated tests never write to user state directories.
+export CODEX_WORKER_STATE_DIR=off
 
 FAKE_BIN="$TMP_ROOT/bin"
 WORK_REPO="$TMP_ROOT/repo"
@@ -496,7 +498,231 @@ assert_eq "$RC_WT" "2" "rejects --worktree outside exec mode"
 assert_eq "$RC_DUP" "2" "rejects duplicate --review-flag"
 assert_eq "$RC_BADBASE" "2" "rejects flag-like value for --base"
 
-# 11. Agent Skills spec guard: SKILL.md frontmatter description must be <= 1024 characters
+# 11. State tracking & --label tests
+STATE_TEST_DIR="$TMP_ROOT/state-runs"
+STATE_OK_OUT="$(
+  PATH="$FAKE_BIN:$PATH" MOCK_CODEX_ARGS_FILE="$TMP_ROOT/state-ok.args" \
+  CODEX_WORKER_STATE_DIR="$STATE_TEST_DIR" \
+  bash "$WRAPPER" --cwd "$WORK_REPO" --model gpt-6.2-sol --effort high \
+    --task "Release Audit" \
+    --label $'Review "quoted" \\ path\nsecond line' --prompt "Inspect core parser"
+)"
+assert_contains "$STATE_OK_OUT" "status: ok (exit 0)" "state-tracked run succeeds"
+STATE_FILES=("$STATE_TEST_DIR"/*.json)
+assert_eq "${#STATE_FILES[@]}" "1" "writes one state json file"
+if [[ -f "${STATE_FILES[0]}" ]]; then
+  PASS=$((PASS + 1))
+else
+  echo "FAIL: expected real state json file, got ${STATE_FILES[0]}" >&2
+  FAIL=$((FAIL + 1))
+fi
+if command -v node >/dev/null 2>&1; then
+  STATE_CHECK="$(node -e '
+    const fs = require("fs");
+    const d = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+    console.log([d.status, d.exitCode, d.mode, d.model, d.effort, d.label, d.task, d.promptPreview, d.sessionId, d.tokensUsed].join("|"));
+  ' "${STATE_FILES[0]}")"
+  assert_contains "$STATE_CHECK" "ok|0|exec|gpt-6.2-sol|high|Review \"quoted\" \\ path second line|Release Audit|Inspect core parser|11111111-2222-3333-4444-555555555555|1234" "state json parses cleanly with escaped label, task, and numeric tokens"
+fi
+
+# Interrupted run updates state file to interrupted
+STATE_INT_DIR="$TMP_ROOT/state-int"
+STATE_INT_PID_FILE="$TMP_ROOT/state-int.pid"
+PATH="$FAKE_BIN:$PATH" MOCK_CODEX_ARGS_FILE="$TMP_ROOT/state-int.args" \
+  MOCK_CODEX_PID_FILE="$STATE_INT_PID_FILE" MOCK_CODEX_SLEEP=10 \
+  CODEX_WORKER_STATE_DIR="$STATE_INT_DIR" \
+  bash "$WRAPPER" --cwd "$WORK_REPO" --label "Long review" --prompt "Wait" >"$TMP_ROOT/state-int.out" 2>&1 &
+STATE_INT_WRAPPER_PID=$!
+for _ in $(seq 1 40); do
+  [[ -s "$STATE_INT_PID_FILE" ]] && break
+  sleep 0.05
+done
+kill -TERM "$STATE_INT_WRAPPER_PID" 2>/dev/null || true
+set +e
+wait "$STATE_INT_WRAPPER_PID"
+STATE_INT_RC=$?
+set -e
+assert_eq "$STATE_INT_RC" "143" "interrupted state-tracked run exits 143"
+STATE_INT_FILES=("$STATE_INT_DIR"/*.json)
+assert_eq "${#STATE_INT_FILES[@]}" "1" "interrupted run leaves one state file"
+if [[ -f "${STATE_INT_FILES[0]}" ]]; then
+  PASS=$((PASS + 1))
+else
+  echo "FAIL: expected real interrupted state json file, got ${STATE_INT_FILES[0]}" >&2
+  FAIL=$((FAIL + 1))
+fi
+if command -v node >/dev/null 2>&1; then
+  STATE_INT_STATUS="$(node -e 'const fs=require("fs"); const d=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); console.log(d.status+"|"+d.exitCode);' "${STATE_INT_FILES[0]}")"
+  assert_eq "$STATE_INT_STATUS" "interrupted|143" "interrupted state json records interrupted and 143"
+fi
+
+# Reusing --out on a failed run must not expose prior run's report in state json
+REUSED_OUT="$TMP_ROOT/shared-report.md"
+STATE_REUSE_DIR="$TMP_ROOT/state-reuse"
+PATH="$FAKE_BIN:$PATH" MOCK_CODEX_ARGS_FILE="$TMP_ROOT/reuse-ok.args" \
+  CODEX_WORKER_STATE_DIR="$STATE_REUSE_DIR" \
+  bash "$WRAPPER" --cwd "$WORK_REPO" --out "$REUSED_OUT" --prompt "First ok run" >/dev/null
+set +e
+PATH="$FAKE_BIN:$PATH" MOCK_CODEX_ARGS_FILE="$TMP_ROOT/reuse-fail.args" MOCK_CODEX_FAIL=1 \
+  CODEX_WORKER_STATE_DIR="$STATE_REUSE_DIR" \
+  bash "$WRAPPER" --cwd "$WORK_REPO" --out "$REUSED_OUT" --prompt "Second failed run" >/dev/null 2>&1
+REUSE_FAIL_RC=$?
+set -e
+assert_eq "$REUSE_FAIL_RC" "17" "second failed run exits 17"
+if command -v node >/dev/null 2>&1; then
+  REUSE_CHECK="$(node -e '
+    const fs = require("fs"), path = require("path");
+    const files = fs.readdirSync(process.argv[1]).filter((f) => f.endsWith(".json")).map((f) => JSON.parse(fs.readFileSync(path.join(process.argv[1], f), "utf8")));
+    const failed = files.find((d) => d.status === "failed");
+    console.log(failed ? `${failed.status}|${failed.outFile}` : "missing");
+  ' "$STATE_REUSE_DIR")"
+  assert_eq "$REUSE_CHECK" "failed|" "failed run with reused --out clears outFile in state json"
+fi
+
+# Review mode records read-only sandbox (not default workspace-write)
+STATE_REVIEW_DIR="$TMP_ROOT/state-review"
+PATH="$FAKE_BIN:$PATH" MOCK_CODEX_ARGS_FILE="$TMP_ROOT/state-review.args" \
+  CODEX_WORKER_STATE_DIR="$STATE_REVIEW_DIR" \
+  bash "$WRAPPER" --mode review --cwd "$WORK_REPO" --review-flag --uncommitted </dev/null >/dev/null
+if command -v node >/dev/null 2>&1; then
+  REVIEW_SANDBOX="$(node -e '
+    const fs = require("fs"), path = require("path");
+    const f = fs.readdirSync(process.argv[1]).find((x) => x.endsWith(".json"));
+    console.log(JSON.parse(fs.readFileSync(path.join(process.argv[1], f), "utf8")).sandbox);
+  ' "$STATE_REVIEW_DIR")"
+  assert_eq "$REVIEW_SANDBOX" "read-only" "review mode writes read-only sandbox to state json"
+fi
+
+# Leading-zero tokens must still produce valid JSON
+STATE_ZERO_DIR="$TMP_ROOT/state-zero"
+ZERO_BIN="$TMP_ROOT/zero-bin"
+mkdir -p -- "$ZERO_BIN"
+cat >"$ZERO_BIN/codex" <<'EOF'
+#!/usr/bin/env bash
+echo "workdir: $(pwd -P)"
+echo "tokens used"
+echo "0007"
+EOF
+chmod +x "$ZERO_BIN/codex"
+PATH="$ZERO_BIN:$PATH" CODEX_WORKER_STATE_DIR="$STATE_ZERO_DIR" \
+  bash "$WRAPPER" --cwd "$WORK_REPO" --prompt "Zero padded tokens" >/dev/null
+if command -v node >/dev/null 2>&1; then
+  ZERO_TOK="$(node -e '
+    const fs = require("fs"), path = require("path");
+    const f = fs.readdirSync(process.argv[1]).find((x) => x.endsWith(".json"));
+    console.log(JSON.parse(fs.readFileSync(path.join(process.argv[1], f), "utf8")).tokensUsed);
+  ' "$STATE_ZERO_DIR")"
+  assert_eq "$ZERO_TOK" "7" "leading-zero tokens normalize to valid JSON integer"
+fi
+
+# Unwritable state dir must never break wrapper execution
+BLOCKER_FILE="$TMP_ROOT/not-a-dir"
+: >"$BLOCKER_FILE"
+UNWRITABLE_OUT="$(
+  PATH="$FAKE_BIN:$PATH" MOCK_CODEX_ARGS_FILE="$TMP_ROOT/state-unwritable.args" \
+  CODEX_WORKER_STATE_DIR="$BLOCKER_FILE/sub" \
+  bash "$WRAPPER" --cwd "$WORK_REPO" --prompt "Still works"
+)"
+assert_contains "$UNWRITABLE_OUT" "status: ok (exit 0)" "unwritable state dir does not fail run"
+
+# 12. Stage & presets.json resolution tests
+PRESETS_TEST_DIR="$TMP_ROOT/presets-root"
+PRESETS_STATE_DIR="$PRESETS_TEST_DIR/runs"
+PRESETS_FILE="$PRESETS_TEST_DIR/presets.json"
+PRESET_PROJ="$TMP_ROOT/preset-app"
+PRESET_SUB="$PRESET_PROJ/packages/api"
+PRESET_SIBLING="$TMP_ROOT/preset-app-2"
+mkdir -p -- "$PRESETS_TEST_DIR" "$PRESET_SUB" "$PRESET_SIBLING"
+
+cat >"$PRESETS_FILE" <<EOF
+{
+  "version": 1,
+  "global": {
+    "plan": { "model": "", "effort": "xhigh" },
+    "backend": { "model": "gpt-6.2-sol", "effort": "high" },
+    "review": { "model": "gpt-6.2-sol", "effort": "xhigh" },
+    "trim": { "model": "gpt-6.2-sol", "effort": "medium" },
+    "imagegen": { "model": "", "effort": "" }
+  },
+  "projects": {
+    "$PRESET_PROJ": {
+      "label": "preset-app",
+      "stages": {
+        "plan": { "model": "", "effort": "" },
+        "backend": { "model": "", "effort": "" },
+        "review": { "model": "gpt-6.2-astra", "effort": "" },
+        "trim": { "model": "", "effort": "" },
+        "imagegen": { "model": "", "effort": "" }
+      }
+    }
+  }
+}
+EOF
+
+# Invalid --stage exits 2
+set +e
+ERR_STAGE="$(PATH="$FAKE_BIN:$PATH" bash "$WRAPPER" --cwd "$WORK_REPO" --stage bogus --prompt "hi" 2>&1)"
+RC_STAGE=$?
+set -e
+assert_eq "$RC_STAGE" "2" "rejects invalid --stage with exit 2"
+assert_contains "$ERR_STAGE" "unsupported --stage" "prints stage error message"
+
+# Global preset applies when --model/--effort omitted
+PATH="$FAKE_BIN:$PATH" MOCK_CODEX_ARGS_FILE="$TMP_ROOT/preset-global.args" \
+  CODEX_WORKER_STATE_DIR="$PRESETS_STATE_DIR" CODEX_WORKER_MODEL= CODEX_WORKER_EFFORT= \
+  bash "$WRAPPER" --cwd "$PRESET_SIBLING" --stage backend --prompt "Use global backend preset" >/dev/null
+assert_contains "$(cat "$TMP_ROOT/preset-global.args")" "ARG=gpt-6.2-sol" "global preset applies model to non-matching sibling dir"
+assert_contains "$(cat "$TMP_ROOT/preset-global.args")" 'ARG=model_reasoning_effort="high"' "global preset applies effort"
+
+# Effort-only global preset (empty model) must NOT shift effort into -m
+PATH="$FAKE_BIN:$PATH" MOCK_CODEX_ARGS_FILE="$TMP_ROOT/preset-effort-only.args" \
+  CODEX_WORKER_STATE_DIR="$PRESETS_STATE_DIR" CODEX_WORKER_MODEL= CODEX_WORKER_EFFORT= \
+  bash "$WRAPPER" --cwd "$PRESET_SIBLING" --stage plan --prompt "Plan with effort only" >/dev/null
+if grep -Fq -- "ARG=-m" "$TMP_ROOT/preset-effort-only.args"; then
+  echo "FAIL: effort-only preset must not pass -m" >&2
+  FAIL=$((FAIL + 1))
+else
+  PASS=$((PASS + 1))
+fi
+assert_contains "$(cat "$TMP_ROOT/preset-effort-only.args")" 'ARG=model_reasoning_effort="xhigh"' "effort-only preset applies effort cleanly without IFS shift"
+
+# Project preset overrides model in subdirectory while inheriting global effort; mode review auto-selects stage=review
+PATH="$FAKE_BIN:$PATH" MOCK_CODEX_ARGS_FILE="$TMP_ROOT/preset-proj-review.args" \
+  CODEX_WORKER_STATE_DIR="$PRESETS_STATE_DIR" CODEX_WORKER_MODEL= CODEX_WORKER_EFFORT= \
+  bash "$WRAPPER" --mode review --cwd "$PRESET_SUB" --review-flag --uncommitted </dev/null >/dev/null
+assert_contains "$(cat "$TMP_ROOT/preset-proj-review.args")" "ARG=gpt-6.2-astra" "project preset overrides model in nested subdirectory"
+assert_contains "$(cat "$TMP_ROOT/preset-proj-review.args")" 'ARG=review_model="gpt-6.2-astra"' "project preset also overrides review_model"
+assert_contains "$(cat "$TMP_ROOT/preset-proj-review.args")" 'ARG=model_reasoning_effort="xhigh"' "project preset inherits global effort when blank"
+
+# Explicit CLI --model/--effort always override project and global presets
+PATH="$FAKE_BIN:$PATH" MOCK_CODEX_ARGS_FILE="$TMP_ROOT/preset-cli-override.args" \
+  CODEX_WORKER_STATE_DIR="$PRESETS_STATE_DIR" CODEX_WORKER_MODEL= CODEX_WORKER_EFFORT= \
+  bash "$WRAPPER" --cwd "$PRESET_SUB" --stage review --model custom-override --effort low --prompt "Explicit override" >/dev/null
+assert_contains "$(cat "$TMP_ROOT/preset-cli-override.args")" "ARG=custom-override" "explicit --model beats project preset"
+assert_contains "$(cat "$TMP_ROOT/preset-cli-override.args")" 'ARG=model_reasoning_effort="low"' "explicit --effort beats global preset"
+
+# Resume without explicit --cwd must NOT pick project preset from caller directory (uses global trim preset)
+(
+  cd "$PRESET_SUB"
+  PATH="$FAKE_BIN:$PATH" MOCK_CODEX_ARGS_FILE="$TMP_ROOT/preset-resume-nocwd.args" \
+    CODEX_WORKER_STATE_DIR="$PRESETS_STATE_DIR" CODEX_WORKER_MODEL= CODEX_WORKER_EFFORT= \
+    bash "$WRAPPER" --mode resume --session 11111111-2222-3333-4444-555555555555 --stage review --prompt "Resume without cwd" >/dev/null
+)
+assert_contains "$(cat "$TMP_ROOT/preset-resume-nocwd.args")" "ARG=gpt-6.2-sol" "resume without --cwd uses global preset instead of caller project override"
+
+# Case-insensitive CODEX_WORKER_PRESETS_FILE=Off disables preset loading
+PATH="$FAKE_BIN:$PATH" MOCK_CODEX_ARGS_FILE="$TMP_ROOT/preset-off-case.args" \
+  CODEX_WORKER_STATE_DIR="$PRESETS_STATE_DIR" CODEX_WORKER_PRESETS_FILE="Off" \
+  CODEX_WORKER_MODEL= CODEX_WORKER_EFFORT= \
+  bash "$WRAPPER" --cwd "$PRESET_SUB" --stage review --prompt "Presets off" >/dev/null
+if grep -Fq -- "ARG=-m" "$TMP_ROOT/preset-off-case.args"; then
+  echo "FAIL: CODEX_WORKER_PRESETS_FILE=Off must disable presets" >&2
+  FAIL=$((FAIL + 1))
+else
+  PASS=$((PASS + 1))
+fi
+
+# 13. Agent Skills spec guard: SKILL.md frontmatter description must be <= 1024 characters
 DESC_LEN="$(awk '
   /^---$/ { fm++; next }
   fm == 1 && /^description:/ { in_desc = 1; next }
