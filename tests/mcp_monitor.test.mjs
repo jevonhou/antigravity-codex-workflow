@@ -13,7 +13,9 @@ import {
   getRunDetail,
   isWrapperInvocationCommand,
   listRuns,
+  resetGlobalPresetsOnDisk,
   stopRun,
+  upsertProjectPresetOnDisk,
   writePresets,
 } from '../mcp/store.mjs';
 import { handleRequest } from '../mcp/server.mjs';
@@ -432,6 +434,35 @@ test('presets store validates, persists, and discovers recent projects and model
     assert.ok(snap.knownProjects.some((p) => p.path === '/tmp/sample-proj' && p.configured));
     assert.ok(snap.knownModels.includes('gpt-6.2-astra'));
 
+    // listRuns exposes activePresetCount so the monitor header can show an indicator dot
+    const listWithPresets = handleRequest(
+      {
+        jsonrpc: '2.0',
+        id: 310,
+        method: 'tools/call',
+        params: { name: 'codex_monitor_list_runs', arguments: {} },
+      },
+      { CODEX_WORKER_STATE_DIR: runsDir },
+    );
+    assert.equal(listWithPresets.result.structuredContent.activePresetCount, 5);
+
+    // Server-side resetGlobal clears only global while preserving latest on-disk projects
+    const resetRes = handleRequest(
+      {
+        jsonrpc: '2.0',
+        id: 311,
+        method: 'tools/call',
+        params: { name: 'codex_monitor_save_presets', arguments: { resetGlobal: true } },
+      },
+      { CODEX_WORKER_STATE_DIR: runsDir },
+    );
+    assert.equal(resetRes.result.isError, undefined);
+    assert.equal(resetRes.result.structuredContent.presets.global.plan.effort, '');
+    assert.equal(
+      resetRes.result.structuredContent.presets.projects['/tmp/sample-proj'].stages.review.model,
+      'gpt-6.2-astra',
+    );
+
     // Reject relative project paths and invalid effort levels
     const badRes = handleRequest(
       {
@@ -546,6 +577,327 @@ test('presets store validates, persists, and discovers recent projects and model
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('a stale panel project save keeps a global reset and sibling project updates', (t) => {
+  const root = makeTempDir();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const runsDir = path.join(root, 'runs');
+  const presetsFile = path.join(root, 'presets.json');
+  const env = { CODEX_WORKER_STATE_DIR: runsDir, CODEX_HOME: root };
+  const project = path.join(root, 'project');
+  const sibling = path.join(root, 'sibling');
+  const save = (args) => handleRequest({
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'tools/call',
+    params: { name: 'codex_monitor_save_presets', arguments: args },
+  }, env).result;
+  const readDisk = () => JSON.parse(fs.readFileSync(presetsFile, 'utf8'));
+
+  writePresets(runsDir, {
+    global: { plan: { model: 'gpt-6.2-sol' } },
+    projects: { [project]: { label: 'Project' }, [sibling]: { label: 'Sibling' } },
+  }, env);
+  const staleProject = getPresetsSnapshot(runsDir, env).presets.projects[project];
+
+  assert.equal(save({ resetGlobal: true }).isError, undefined);
+  assert.equal(save({ upsertProject: { path: sibling, label: 'Updated sibling' } }).isError, undefined);
+  const saved = save({
+    upsertProject: {
+      path: `${project}${path.sep}`,
+      label: staleProject.label,
+      stages: { ...staleProject.stages, review: { effort: 'high' } },
+    },
+  });
+  assert.equal(saved.isError, undefined);
+  assert.deepEqual(readDisk().global, {});
+  assert.deepEqual(Object.keys(readDisk().projects).sort(), [project, sibling].sort());
+  assert.equal(readDisk().projects[project].stages.review.effort, 'high');
+  assert.equal(saved.structuredContent.presets.projects[sibling].label, 'Updated sibling');
+});
+
+test('a stale global field edit leaves sibling stages cleared after another panel resets them', (t) => {
+  const root = makeTempDir();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const runsDir = path.join(root, 'runs');
+  const presetsFile = path.join(root, 'presets.json');
+  const env = { CODEX_WORKER_STATE_DIR: runsDir, CODEX_HOME: root };
+  const save = (args) => handleRequest({
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'tools/call',
+    params: { name: 'codex_monitor_save_presets', arguments: args },
+  }, env).result;
+
+  writePresets(runsDir, {
+    global: { backend: { model: 'old-backend' }, review: { model: 'old-review' } },
+    projects: {},
+  }, env);
+  const stalePanel = getPresetsSnapshot(runsDir, env).presets.global;
+  assert.equal(stalePanel.review.model, 'old-review');
+
+  assert.equal(save({ resetGlobal: true }).isError, undefined);
+  const patchField = { scope: 'global', stage: 'backend', field: 'effort', value: 'high' };
+  assert.equal(save({ patchField }).isError, undefined);
+  assert.deepEqual(JSON.parse(fs.readFileSync(presetsFile, 'utf8')).global, { backend: { effort: 'high' } });
+
+  assert.equal(save({ patchField: { ...patchField, value: '' } }).isError, undefined);
+  assert.deepEqual(JSON.parse(fs.readFileSync(presetsFile, 'utf8')).global, {});
+});
+
+test('project field edits migrate a trailing-slash entry and preserve sibling stages and fields', (t) => {
+  const root = makeTempDir();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const runsDir = path.join(root, 'runs');
+  const presetsFile = path.join(root, 'presets.json');
+  const env = { CODEX_WORKER_STATE_DIR: runsDir, CODEX_HOME: root };
+  const project = path.join(root, 'project');
+  const sibling = path.join(root, 'sibling');
+  const entry = {
+    label: 'Latest project label',
+    stages: { backend: { model: 'latest-backend', effort: 'low' }, review: { model: 'latest-review' } },
+  };
+  const siblingEntry = { label: 'Sibling', pinned: true, stages: { extra: { effort: 'experimental' } } };
+  const initial = {
+    version: 1,
+    global: { plan: { model: 'global-model' } },
+    projects: { [`${project}${path.sep}`]: entry, [`${sibling}${path.sep}`]: siblingEntry },
+  };
+  fs.writeFileSync(presetsFile, JSON.stringify(initial));
+  const save = (args) => handleRequest({
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'tools/call',
+    params: { name: 'codex_monitor_save_presets', arguments: args },
+  }, env).result;
+  const readDisk = () => JSON.parse(fs.readFileSync(presetsFile, 'utf8'));
+
+  assert.equal(save({
+    patchField: { scope: 'project', projectPath: project, label: 'Stale label', stage: 'backend', field: 'effort', value: ' high ' },
+  }).isError, undefined);
+  assert.deepEqual(readDisk(), {
+    ...initial,
+    projects: {
+      [project]: { ...entry, stages: { ...entry.stages, backend: { model: 'latest-backend', effort: 'high' } } },
+      [`${sibling}${path.sep}`]: siblingEntry,
+    },
+  });
+
+  assert.equal(save({ upsertProject: { path: sibling, stages: {} } }).isError, undefined);
+  assert.deepEqual(Object.keys(readDisk().projects).sort(), [project, sibling].sort());
+});
+
+test('adding a project creates only missing presets and migrates trailing-slash aliases', (t) => {
+  const root = makeTempDir();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const presetsFile = path.join(root, 'presets.json');
+  const env = { CODEX_WORKER_STATE_DIR: path.join(root, 'runs'), CODEX_HOME: root };
+  const project = path.join(root, 'project');
+  const legacy = path.join(root, 'legacy');
+  const added = path.join(root, 'added');
+  const existing = { label: 'Configured', pinned: true, stages: { review: { effort: 'high', extra: true } } };
+  const alias = { ...existing, label: 'Legacy' };
+  fs.writeFileSync(presetsFile, JSON.stringify({
+    version: 1,
+    projects: { [project]: existing, [`${legacy}${path.sep}`]: alias },
+  }));
+  const add = (entry) => handleRequest({
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'tools/call',
+    params: { name: 'codex_monitor_save_presets', arguments: { addProject: entry } },
+  }, env).result;
+
+  for (const key of [project, legacy]) {
+    const result = add({ path: key, label: 'Stale label' });
+    assert.equal(result.isError, undefined, result.structuredContent?.message);
+    const projectPreset = result.structuredContent.presets.projects[key];
+    assert.equal(projectPreset.stages.review.effort, 'high');
+  }
+  assert.equal(add({ path: `${added}${path.sep}` }).isError, undefined);
+  assert.deepEqual(JSON.parse(fs.readFileSync(presetsFile, 'utf8')).projects, {
+    [project]: existing,
+    [legacy]: alias,
+    [added]: { label: 'added', stages: {} },
+  });
+});
+
+test('global-only saves and project removal preserve other scopes and reject ambiguous operations', (t) => {
+  const root = makeTempDir();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const runsDir = path.join(root, 'runs');
+  const presetsFile = path.join(root, 'presets.json');
+  const project = path.join(root, 'project');
+  const sibling = path.join(root, 'sibling');
+  const env = { CODEX_WORKER_STATE_DIR: runsDir, CODEX_HOME: root };
+  const initial = {
+    version: 1,
+    metadata: { source: 'fixture' },
+    global: { plan: { model: 'old-model' } },
+    projects: {
+      [project]: { label: 'Project' },
+      [`${project}${path.sep}`]: { label: 'Project alias' },
+      [sibling]: { label: 'Sibling', stages: { extra: { effort: 'experimental' } } },
+      relative: { label: 'Unparseable legacy key' },
+    },
+  };
+  fs.writeFileSync(presetsFile, JSON.stringify(initial));
+  const save = (args) => handleRequest({
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'tools/call',
+    params: { name: 'codex_monitor_save_presets', arguments: args },
+  }, env).result;
+
+  assert.equal(save({ global: { backend: { model: ' new-model ' } } }).isError, undefined);
+  const afterGlobal = JSON.parse(fs.readFileSync(presetsFile, 'utf8'));
+  assert.deepEqual(afterGlobal.projects, initial.projects);
+  assert.equal(afterGlobal.global.backend.model, 'new-model');
+  assert.equal(afterGlobal.global.plan.model, '');
+
+  assert.equal(save({ removeProject: project }).isError, undefined);
+  const afterRemoval = fs.readFileSync(presetsFile);
+  assert.deepEqual(JSON.parse(afterRemoval), {
+    ...initial,
+    global: afterGlobal.global,
+    projects: { [sibling]: initial.projects[sibling], relative: initial.projects.relative },
+  });
+  const patch = { scope: 'global', stage: 'backend', field: 'effort', value: 'high' };
+  for (const args of [
+    { resetGlobal: true, global: {} },
+    { resetGlobal: false },
+    { global: {}, projects: null },
+    { projects: {} },
+    { removeProject: 'relative/path' },
+    { addProject: { label: 'Missing path' } },
+    { addProject: { path: '' } },
+    { addProject: { path: project, label: null } },
+    { addProject: { path: project, stages: {} } },
+    { upsertProject: { path: project, stages: [] } },
+    { upsertProject: { path: project, extra: true } },
+    { patchField: patch, resetGlobal: true },
+    { patchField: { ...patch, extra: true } },
+    { patchField: { ...patch, scope: 'other' } },
+    { patchField: { ...patch, scope: 'project' } },
+    { patchField: { ...patch, projectPath: project } },
+    { patchField: { ...patch, label: null } },
+    { patchField: { ...patch, stage: 'other' } },
+    { patchField: { ...patch, field: 'label' } },
+    { patchField: { ...patch, value: 1 } },
+    { patchField: { ...patch, value: 'unsupported' } },
+    { patchField: { ...patch, field: 'model', value: 'bad\nmodel' } },
+  ]) {
+    const result = save(args);
+    assert.equal(result.isError, true, JSON.stringify(args));
+    assert.equal(result.structuredContent.error, 'invalid_presets');
+  }
+  assert.deepEqual(fs.readFileSync(presetsFile), afterRemoval);
+});
+
+test('scoped writes protect future schemas and preserve unknown fields in version 1', (t) => {
+  const root = makeTempDir();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const presetsFile = path.join(root, 'presets.json');
+  const runsDir = path.join(root, 'runs');
+  const project = path.join(root, 'project');
+  const untouched = path.join(root, 'untouched');
+  const future = {
+    version: 2,
+    global: { plan: { model: 'gpt-6.2-sol' } },
+    metadata: { source: 'fixture' },
+    projects: {
+      [untouched]: {
+        label: 'Keep me',
+        pinned: true,
+        stages: { review: { effort: 'high', extra: true }, future: { model: 'future-model' } },
+      },
+    },
+  };
+  const before = Buffer.from(`${JSON.stringify(future, null, 4)}\n`);
+  fs.writeFileSync(presetsFile, before);
+  for (const mutate of [
+    () => resetGlobalPresetsOnDisk(runsDir, {}),
+    () => upsertProjectPresetOnDisk(runsDir, project, { label: 'New project' }, {}),
+  ]) {
+    assert.throws(mutate, /Unsupported presets schema version: 2/);
+    assert.deepEqual(fs.readFileSync(presetsFile), before);
+  }
+
+  fs.writeFileSync(presetsFile, JSON.stringify({ ...future, version: 1 }));
+  resetGlobalPresetsOnDisk(runsDir, {});
+  assert.deepEqual(JSON.parse(fs.readFileSync(presetsFile, 'utf8')), {
+    ...future,
+    version: 1,
+    global: {},
+  });
+});
+
+test('global presets reset preserves a file containing invalid JSON or invalid sections', (t) => {
+  const root = makeTempDir();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const presetsFile = path.join(root, 'presets.json');
+  const runsDir = path.join(root, 'runs');
+  fs.writeFileSync(presetsFile, '{"projects":');
+
+  assert.throws(() => resetGlobalPresetsOnDisk(runsDir, {}), SyntaxError);
+  assert.equal(fs.readFileSync(presetsFile, 'utf8'), '{"projects":');
+  assert.equal(fs.existsSync(`${presetsFile}.lock`), false);
+
+  for (const invalid of ['null', '[]', '{"global":[]}', '{"projects":null}']) {
+    fs.writeFileSync(presetsFile, invalid);
+    assert.throws(() => resetGlobalPresetsOnDisk(runsDir, {}), /Invalid presets file/);
+    assert.equal(fs.readFileSync(presetsFile, 'utf8'), invalid);
+  }
+});
+
+test('global presets reset preserves an unreadable file', {
+  skip: process.getuid?.() === 0 || process.platform === 'win32',
+}, (t) => {
+  const root = makeTempDir();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const presetsFile = path.join(root, 'presets.json');
+  const runsDir = path.join(root, 'runs');
+  const before = JSON.stringify({ projects: { '/tmp/project': { label: 'Project' } } });
+  fs.writeFileSync(presetsFile, before, { mode: 0o600 });
+
+  fs.chmodSync(presetsFile, 0o000);
+  try {
+    assert.throws(() => resetGlobalPresetsOnDisk(runsDir, {}), { code: 'EACCES' });
+  } finally {
+    fs.chmodSync(presetsFile, 0o600);
+  }
+  assert.equal(fs.readFileSync(presetsFile, 'utf8'), before);
+});
+
+test('global presets reset waits for a held lock and recovers a stale lock', (t) => {
+  const root = makeTempDir();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const runsDir = path.join(root, 'runs');
+  const lock = path.join(root, 'presets.json.lock');
+  const owner = path.join(lock, 'owner');
+  const saved = writePresets(runsDir, {
+    global: { plan: { model: 'gpt-6.2-sol' } },
+    projects: { '/tmp/project': { label: 'Project' } },
+  }, {});
+  fs.mkdirSync(lock);
+  fs.writeFileSync(owner, '');
+  assert.throws(() => resetGlobalPresetsOnDisk(runsDir, {}), /Timed out waiting for presets lock/);
+  assert.equal(fs.existsSync(owner), true);
+
+  const stale = new Date(Date.now() - 11_000);
+  fs.utimesSync(owner, stale, stale);
+  const rename = fs.renameSync;
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    if (to === lock && fs.existsSync(to)) {
+      throw Object.assign(new Error('Destination directory already exists'), { code: 'EEXIST' });
+    }
+    return rename(from, to);
+  });
+  const reset = resetGlobalPresetsOnDisk(runsDir, {});
+  assert.deepEqual(reset.projects, saved.projects);
+  assert.deepEqual(reset.global, {});
+  assert.equal(fs.existsSync(lock), false);
 });
 
 test('stopRun refuses non-wrapper processes and cleanly stops a real run_codex.sh process', async () => {

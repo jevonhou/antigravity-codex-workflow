@@ -20,6 +20,13 @@ const STRINGS = {
     runningCount: (n) => `${n} running`,
     refresh: 'Refresh',
     presetsTitle: 'Model & Effort Presets',
+    presetsTitleActive: (n) => `Model & Effort Presets (${n} customized)`,
+    presetsResetGlobal: 'Reset global',
+    presetsResetProject: 'Reset project',
+    presetsResetModalTitle: 'Reset global presets?',
+    presetsResetModalDesc:
+      'Clear all global model and effort overrides back to Skill/Codex defaults? Any per-project overrides will remain untouched.',
+    presetsResetConfirm: 'Reset global',
     presetsScope: 'Scope',
     presetsGlobal: 'Global default',
     presetsAddProject: 'Add project',
@@ -130,6 +137,13 @@ const STRINGS = {
     runningCount: (n) => `${n} 个运行中`,
     refresh: '刷新',
     presetsTitle: '模型与档位预设',
+    presetsTitleActive: (n) => `模型与档位预设（已自定义 ${n} 项）`,
+    presetsResetGlobal: '恢复默认',
+    presetsResetProject: '重置项目预设',
+    presetsResetModalTitle: '重置全局预设？',
+    presetsResetModalDesc:
+      '将全局默认的所有环节清空并恢复跟随 Skill / Codex 默认策略；已单独配置的项目预设不受影响。',
+    presetsResetConfirm: '确认重置',
     presetsScope: '生效范围',
     presetsGlobal: '全局默认',
     presetsAddProject: '添加项目',
@@ -254,6 +268,7 @@ const state = {
     stateDir: '',
     updatedAt: '',
     prefs: { locale: '' },
+    activePresetCount: 0,
     counts: { total: 0, running: 0, ok: 0, failed: 0, other: 0 },
     runs: [],
   },
@@ -267,6 +282,7 @@ const state = {
   presetsData: null,
   presetsError: '',
   presetScope: '__global__', // '__global__' | project absolute path
+  scopeChangeSeq: 0,
   showAddProject: false,
   customPathInput: '',
   customModelStages: new Set(),
@@ -624,6 +640,7 @@ function computeRenderFingerprint() {
       v: 'list',
       filter: state.filter,
       collapsed: Array.from(state.collapsedGroups).sort(),
+      presetCount: state.snapshot.activePresetCount || 0,
       counts: state.snapshot.counts,
       runs: (state.snapshot.runs || []).map((r) => ({
         id: r.runId,
@@ -809,14 +826,17 @@ function normalizeClientPath(rawPath) {
   return `/${stack.join('/')}`;
 }
 
-function enqueuePresetsMutation(mutator, { selectScope = null } = {}) {
+function enqueuePresetsMutation(buildRequestArgs, { selectScope = null } = {}) {
   state.presetsSaveQueue = state.presetsSaveQueue
     .catch(() => {})
     .then(async () => {
+      const prevPresetsData = state.presetsData;
+      const prevScope = state.presetScope;
+      const scopeSeqBefore = state.scopeChangeSeq;
       try {
         const next = clonePresets();
-        mutator(next);
-        // Apply optimistic state immediately so rapid consecutive edits never clobber each other.
+        const requestArgs = buildRequestArgs(next);
+        if (!requestArgs) return;
         if (state.presetsData) {
           state.presetsData = { ...state.presetsData, presets: next };
         }
@@ -826,14 +846,10 @@ function enqueuePresetsMutation(mutator, { selectScope = null } = {}) {
         render({ force: true });
         const res = await app.callServerTool({
           name: 'codex_monitor_save_presets',
-          arguments: {
-            global: next.global,
-            projects: next.projects,
-          },
+          arguments: requestArgs,
         });
         if (res?.isError) {
-          showToast(t().presetsSaveFailed(res.structuredContent?.message || 'error'));
-          return;
+          throw new Error(res.structuredContent?.message || 'error');
         }
         if (res?.structuredContent?.presets) {
           state.presetsData = res.structuredContent;
@@ -841,7 +857,15 @@ function enqueuePresetsMutation(mutator, { selectScope = null } = {}) {
         showToast(t().presetsSaved);
         render({ force: true });
       } catch (err) {
+        state.presetsData = prevPresetsData;
+        if (selectScope !== null && state.scopeChangeSeq === scopeSeqBefore) {
+          state.presetScope = prevScope;
+        }
+        if (state.presetScope !== '__global__' && !state.presetsData?.presets?.projects?.[state.presetScope]) {
+          state.presetScope = '__global__';
+        }
         showToast(t().presetsSaveFailed(err instanceof Error ? err.message : String(err)));
+        render({ force: true });
       }
     });
   return state.presetsSaveQueue;
@@ -852,11 +876,12 @@ async function updateStageField(stage, field, value) {
   return enqueuePresetsMutation((next) => {
     if (scope === '__global__') {
       next.global[stage] = { ...(next.global[stage] || { model: '', effort: '' }), [field]: value };
-    } else {
-      const entry = next.projects[scope];
-      if (!entry) return;
-      entry.stages[stage] = { ...(entry.stages[stage] || { model: '', effort: '' }), [field]: value };
+      return { patchField: { scope: 'global', stage, field, value } };
     }
+    const entry = next.projects[scope];
+    if (!entry) return;
+    entry.stages[stage] = { ...(entry.stages[stage] || { model: '', effort: '' }), [field]: value };
+    return { patchField: { scope: 'project', projectPath: scope, label: entry.label, stage, field, value } };
   });
 }
 
@@ -867,18 +892,19 @@ async function addProjectPreset(rawPath, label = '') {
     return;
   }
   const normalized = normalizeClientPath(raw);
+  const derivedLabel = label || normalized.split('/').filter(Boolean).pop() || normalized;
   state.showAddProject = false;
   state.customPathInput = '';
   state.customModelStages.clear();
   return enqueuePresetsMutation(
     (next) => {
       if (!next.projects[normalized]) {
-        const derivedLabel = label || normalized.split('/').filter(Boolean).pop() || normalized;
         next.projects[normalized] = {
           label: derivedLabel,
           stages: Object.fromEntries(PRESET_STAGES.map((s) => [s, { model: '', effort: '' }])),
         };
       }
+      return { addProject: { path: normalized, label: derivedLabel } };
     },
     { selectScope: normalized },
   );
@@ -890,9 +916,54 @@ async function removeProjectPreset(projectPath) {
   return enqueuePresetsMutation(
     (next) => {
       delete next.projects[projectPath];
+      return { removeProject: projectPath };
     },
     { selectScope: '__global__' },
   );
+}
+
+async function resetCurrentScope() {
+  const scope = state.presetScope;
+  state.customModelStages.clear();
+  state.openDropdown = null;
+  return enqueuePresetsMutation((next) => {
+    const entry = next.projects[scope];
+    if (!entry) return;
+    entry.stages = {};
+    return { upsertProject: { path: scope, label: entry.label, stages: entry.stages } };
+  });
+}
+
+async function resetGlobalPresets() {
+  state.customModelStages.clear();
+  state.openDropdown = null;
+  state.modal = null;
+  render({ force: true });
+  state.presetsSaveQueue = state.presetsSaveQueue
+    .catch(() => {})
+    .then(async () => {
+      try {
+        // Server-side reset clears only `global` while preserving latest on-disk `projects`.
+        const res = await app.callServerTool({
+          name: 'codex_monitor_save_presets',
+          arguments: { resetGlobal: true },
+        });
+        if (res?.isError) {
+          showToast(t().presetsSaveFailed(res.structuredContent?.message || 'error'));
+          render({ force: true });
+          return;
+        }
+        if (res?.structuredContent?.presets) {
+          state.presetsData = res.structuredContent;
+        }
+        showToast(t().presetsSaved);
+        render({ force: true });
+      } catch (err) {
+        showToast(t().presetsSaveFailed(err instanceof Error ? err.message : String(err)));
+        render({ force: true });
+      }
+    });
+  return state.presetsSaveQueue;
 }
 
 async function handleStopRun(runId) {
@@ -1244,7 +1315,7 @@ function renderListView() {
         </span>
       </div>
       <div class="actions">
-        <button class="icon-btn" type="button" id="btn-presets" title="${escapeHtml(dict.presetsTitle)}" aria-label="${escapeHtml(dict.presetsTitle)}">${ICONS.sliders}</button>
+        <button class="icon-btn" type="button" id="btn-presets" title="${escapeHtml((state.snapshot.activePresetCount || 0) > 0 ? dict.presetsTitleActive(state.snapshot.activePresetCount) : dict.presetsTitle)}" aria-label="${escapeHtml(dict.presetsTitle)}">${ICONS.sliders}${(state.snapshot.activePresetCount || 0) > 0 ? '<span class="btn-indicator-dot"></span>' : ''}</button>
         <button class="btn lang-btn" type="button" id="btn-lang" title="${escapeHtml(dict.switchLangTitle)}" aria-label="${escapeHtml(dict.switchLangTitle)}">${escapeHtml(dict.langButton)}</button>
         <button class="icon-btn" type="button" id="btn-refresh" title="${escapeHtml(dict.refresh)}" aria-label="${escapeHtml(dict.refresh)}">${ICONS.refresh}</button>
         <button class="icon-btn" type="button" id="btn-clear" title="${escapeHtml(dict.clearFinished)}" aria-label="${escapeHtml(dict.clearFinished)}" ${finishedCount === 0 ? 'disabled' : ''}>${ICONS.trash}</button>
@@ -1471,6 +1542,7 @@ function renderPresetsView() {
   const isGlobal = state.presetScope === '__global__';
   const activeProject = isGlobal ? null : presets.projects[state.presetScope];
   const activeStages = isGlobal ? presets.global || {} : activeProject?.stages || {};
+  const hasActiveOverrides = PRESET_STAGES.some((s) => activeStages[s]?.model || activeStages[s]?.effort);
   const globalStages = presets.global || {};
   const unconfiguredRecent = (data.knownProjects || []).filter((p) => !p.configured);
 
@@ -1577,7 +1649,16 @@ function renderPresetsView() {
           : ''
       }
       <section class="section">
-        <div class="section-title"><span>${escapeHtml(dict.presetsStages)}</span></div>
+        <div class="section-title">
+          <span>${escapeHtml(dict.presetsStages)}</span>
+          ${
+            hasActiveOverrides
+              ? isGlobal
+                ? `<button class="danger-link-btn" type="button" id="btn-reset-global">${escapeHtml(dict.presetsResetGlobal)}</button>`
+                : `<button class="danger-link-btn" type="button" id="btn-reset-project">${escapeHtml(dict.presetsResetProject)}</button>`
+              : ''
+          }
+        </div>
         <div class="stage-list">${stageRowsHtml}</div>
       </section>
       <div class="preset-note">${dict.presetsNote}</div>
@@ -1691,6 +1772,10 @@ function renderModal() {
     title = dict.presetsRemoveModalTitle;
     desc = dict.presetsRemoveModalDesc(state.modal.label || state.modal.path);
     confirmLabel = dict.presetsRemoveProject;
+  } else if (state.modal.kind === 'resetGlobal') {
+    title = dict.presetsResetModalTitle;
+    desc = dict.presetsResetModalDesc;
+    confirmLabel = dict.presetsResetConfirm;
   } else {
     return '';
   }
@@ -1779,6 +1864,7 @@ function render({ force = false, fromPoll = false, resetScroll = false } = {}) {
     if (state.modal.kind === 'clear') handleClearFinished();
     else if (state.modal.kind === 'stop') handleStopRun(state.modal.runId);
     else if (state.modal.kind === 'removeProject') removeProjectPreset(state.modal.path);
+    else if (state.modal.kind === 'resetGlobal') resetGlobalPresets();
   });
   root.querySelector('#modal-backdrop')?.addEventListener('click', (ev) => {
     if (ev.target === ev.currentTarget) closeModal();
@@ -1839,6 +1925,7 @@ function render({ force = false, fromPoll = false, resetScroll = false } = {}) {
   root.querySelectorAll('[data-preset-scope]').forEach((el) => {
     el.addEventListener('click', () => {
       state.presetScope = el.getAttribute('data-preset-scope') || '__global__';
+      state.scopeChangeSeq += 1;
       state.openDropdown = null;
       state.customModelStages.clear();
       render({ force: true });
@@ -1854,6 +1941,12 @@ function render({ force = false, fromPoll = false, resetScroll = false } = {}) {
     };
     render({ force: true });
   });
+  root.querySelector('#btn-reset-global')?.addEventListener('click', () => {
+    state.openDropdown = null;
+    state.modal = { kind: 'resetGlobal' };
+    render({ force: true });
+  });
+  root.querySelector('#btn-reset-project')?.addEventListener('click', () => resetCurrentScope());
   root.querySelectorAll('[data-dd-trigger]').forEach((el) => {
     el.addEventListener('click', (ev) => {
       ev.stopPropagation();

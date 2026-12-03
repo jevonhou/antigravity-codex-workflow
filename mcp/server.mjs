@@ -3,12 +3,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  addProjectPresetOnDisk,
   clearFinishedRuns,
   getPresetsSnapshot,
   getRunDetail,
   listRuns,
+  patchStageFieldOnDisk,
+  PRESET_STAGES,
+  removeProjectPresetOnDisk,
+  resetGlobalPresetsOnDisk,
   resolveStateDir,
+  saveGlobalPresetsOnDisk,
   stopRun,
+  upsertProjectPresetOnDisk,
   writePresets,
   writeUiPrefs,
 } from './store.mjs';
@@ -163,14 +170,60 @@ function buildToolsList() {
     {
       name: 'codex_monitor_save_presets',
       title: 'Save Codex model and effort presets',
-      description: 'Validate and persist global and per-project stage presets.',
+      description: 'Patch one preset field, save or reset global presets, add a missing project, upsert or remove one project, or replace all presets.',
       inputSchema: {
         type: 'object',
         properties: {
           global: { type: 'object' },
           projects: { type: 'object' },
+          resetGlobal: { const: true },
+          patchField: {
+            type: 'object',
+            properties: {
+              scope: { enum: ['global', 'project'] },
+              projectPath: { type: 'string', minLength: 1 },
+              label: { type: 'string' },
+              stage: { enum: PRESET_STAGES },
+              field: { enum: ['model', 'effort'] },
+              value: { type: 'string' },
+            },
+            required: ['scope', 'stage', 'field', 'value'],
+            oneOf: [
+              { properties: { scope: { const: 'global' } }, not: { required: ['projectPath'] } },
+              { properties: { scope: { const: 'project' } }, required: ['projectPath'] },
+            ],
+            additionalProperties: false,
+          },
+          addProject: {
+            type: 'object',
+            properties: {
+              path: { type: 'string', minLength: 1 },
+              label: { type: 'string' },
+            },
+            required: ['path'],
+            additionalProperties: false,
+          },
+          upsertProject: {
+            type: 'object',
+            properties: {
+              path: { type: 'string', minLength: 1 },
+              label: { type: 'string' },
+              stages: { type: 'object' },
+            },
+            required: ['path'],
+            additionalProperties: false,
+          },
+          removeProject: { type: 'string', minLength: 1 },
         },
-        required: ['global', 'projects'],
+        oneOf: [
+          { required: ['resetGlobal'], maxProperties: 1 },
+          { required: ['patchField'], maxProperties: 1 },
+          { required: ['addProject'], maxProperties: 1 },
+          { required: ['upsertProject'], maxProperties: 1 },
+          { required: ['removeProject'], maxProperties: 1 },
+          { required: ['global'], maxProperties: 1 },
+          { required: ['global', 'projects'], maxProperties: 2 },
+        ],
         additionalProperties: false,
       },
       _meta: {
@@ -218,6 +271,62 @@ function buildResourcesList() {
       },
     },
   ];
+}
+
+function savePresets(stateDir, args, env) {
+  const keys = Object.keys(args);
+  if (keys.length === 2 && Object.hasOwn(args, 'global') && Object.hasOwn(args, 'projects')) {
+    return writePresets(stateDir, args, env);
+  }
+  if (keys.length !== 1) throw new Error('Specify exactly one presets operation');
+
+  switch (keys[0]) {
+    case 'resetGlobal':
+      if (args.resetGlobal !== true) throw new Error('resetGlobal must be true');
+      return resetGlobalPresetsOnDisk(stateDir, env);
+    case 'global':
+      return saveGlobalPresetsOnDisk(stateDir, args.global, env);
+    case 'patchField': {
+      const patch = args.patchField;
+      if (!patch || typeof patch !== 'object' || Array.isArray(patch) ||
+          Object.keys(patch).some((key) => !['scope', 'projectPath', 'label', 'stage', 'field', 'value'].includes(key)) ||
+          (Object.hasOwn(patch, 'label') && typeof patch.label !== 'string')) {
+        throw new Error('Invalid patchField object');
+      }
+      if (patch.scope === 'project' && typeof patch.projectPath !== 'string') {
+        throw new Error('Project patchField requires a projectPath');
+      }
+      if (patch.scope === 'global' && Object.hasOwn(patch, 'projectPath')) {
+        throw new Error('Global patchField cannot include a projectPath');
+      }
+      return patchStageFieldOnDisk(stateDir, patch, env);
+    }
+    case 'addProject': {
+      const entry = args.addProject;
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry) ||
+          Object.keys(entry).some((key) => !['path', 'label'].includes(key)) ||
+          !Object.hasOwn(entry, 'path') || typeof entry.path !== 'string' || entry.path.length === 0 ||
+          (Object.hasOwn(entry, 'label') && typeof entry.label !== 'string')) {
+        throw new Error('addProject requires a non-empty path and accepts an optional label');
+      }
+      return addProjectPresetOnDisk(stateDir, entry.path, entry.label, env);
+    }
+    case 'upsertProject': {
+      const entry = args.upsertProject;
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry) ||
+          Object.keys(entry).some((key) => !['path', 'label', 'stages'].includes(key)) ||
+          typeof entry.path !== 'string' ||
+          (entry.label !== undefined && typeof entry.label !== 'string')) {
+        throw new Error('upsertProject requires a path and accepts optional label and stages');
+      }
+      return upsertProjectPresetOnDisk(stateDir, entry.path, entry, env);
+    }
+    case 'removeProject':
+      if (typeof args.removeProject !== 'string') throw new Error('removeProject must be a path');
+      return removeProjectPresetOnDisk(stateDir, args.removeProject, env);
+    default:
+      throw new Error('Invalid presets operation');
+  }
 }
 
 function formatSummaryLine(snapshot) {
@@ -320,7 +429,7 @@ export function handleRequest(request, env = process.env) {
       const stateDir = resolveStateDir(env);
 
       if (name === 'open_codex_monitor' || name === 'codex_monitor_list_runs') {
-        const snapshot = listRuns(stateDir, { limit: args.limit });
+        const snapshot = listRuns(stateDir, { limit: args.limit, env });
         return ok({
           content: [{ type: 'text', text: formatSummaryLine(snapshot) }],
           structuredContent: snapshot,
@@ -350,7 +459,7 @@ export function handleRequest(request, env = process.env) {
 
       if (name === 'codex_monitor_clear_history') {
         const cleared = clearFinishedRuns(stateDir);
-        const snapshot = listRuns(stateDir);
+        const snapshot = listRuns(stateDir, { env });
         return ok({
           content: [
             {
@@ -388,10 +497,10 @@ export function handleRequest(request, env = process.env) {
 
       if (name === 'codex_monitor_save_presets') {
         try {
-          writePresets(stateDir, { global: args.global, projects: args.projects }, env);
+          savePresets(stateDir, args, env);
           const presetData = getPresetsSnapshot(stateDir, env);
           return ok({
-            content: [{ type: 'text', text: 'Saved Codex Worker presets.' }],
+            content: [{ type: 'text', text: args.resetGlobal === true ? 'Reset global presets.' : 'Saved Codex Worker presets.' }],
             structuredContent: presetData,
           });
         } catch (err) {
@@ -406,7 +515,7 @@ export function handleRequest(request, env = process.env) {
       if (name === 'codex_monitor_stop_run') {
         const runId = typeof args.runId === 'string' ? args.runId : '';
         const res = stopRun(stateDir, runId);
-        const snapshot = listRuns(stateDir);
+        const snapshot = listRuns(stateDir, { env });
         if (!res.stopped) {
           return ok({
             isError: true,

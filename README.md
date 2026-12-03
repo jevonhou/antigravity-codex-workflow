@@ -59,7 +59,7 @@ No need to memorize terms like "anti-bloat guardrails" or "L2 audit", and no nee
 - **Unsure about a new design**: *"I want to add offline sync, not sure on the best architecture yet — let's plan before coding."*
   *(Automatically runs a blind parallel Codex pass without showing Antigravity's draft, caps cross-critique at 1 round, and merges verified trade-offs for you.)*
 - **Ask for a real feature**: *"Add subscription billing and invoice history to the app."*
-  *(No need to mention frontend/backend: Antigravity locks the contract and owns all UI/visuals, delegates the independent backend with anti-bloat guardrails — or skips dispatch if it's just a small edit.)*
+  *(No need to mention frontend/backend: Antigravity locks the contract and owns UI/visuals, while delegating backend, scripts, pure logic, and logic-level fixes to Codex with anti-bloat guardrails.)*
 - **Pre-commit sanity check**: *"Just finished a big batch of changes — check carefully for real bugs before we commit."*
   *(Automatically picks the right L0–L3 tier, enforces read-only review, verifies every finding against source code, and caps reviews at 2 rounds.)*
 - **Need page illustrations**: *"The landing page still needs a few hero and feature illustrations — generate and wire them in."*
@@ -128,9 +128,9 @@ Once installed as a plugin, open **Codex Monitor** anytime from Antigravity's ri
 | :-: | :--- | :--- | :--- |
 | **01** | **Zero-Noise Wrapper (`run_codex.sh`)** | Mechanically strips MCP/hook spam, prints only `-o` output, validates strict UUID on `resume`, blocks nested re-entry (`CODEX_WORKER_ACTIVE=1`), supports `--worktree`, and terminates the entire child process group (`TERM` → bounded `KILL`) before snapshotting dirty files. | [`run_codex.sh`](./skills/codex-worker/scripts/run_codex.sh) |
 | **02** | **Blind Planning + Max 1-Round Critique** | Sends **only** your raw goal + repo pointers (never Antigravity's draft) so Codex challenges assumptions instead of agreeing. Runs at most 1 critique round only on real structural disagreement. | [`plan.md`](./skills/codex-worker/references/plan.md) |
-| **03** | **Role Split + Small-Task Threshold** | Antigravity owns overall plan, API contracts, all UI/visuals, and diff review; Codex owns contract-locked backend & UI-free pure logic. Small or tightly coupled edits stay local so dispatch never costs more than the edit. | [`backend.md`](./skills/codex-worker/references/backend.md) |
+| **03** | **Role Split + Precision Logic Delegation** | Antigravity owns overall plan, API contracts, UI/visuals, and diff/UX QA; Codex owns contract-locked backend, scripts, pure logic/state machines, and confirmed logic-level review fixes so edge cases are never missed. | [`backend.md`](./skills/codex-worker/references/backend.md) |
 | **04** | **Anti-Over-Defense & Test Budget** | Enforces single-boundary validation, zero speculative abstractions, and proportional high-signal tests (`smoke-only` vs `high-signal`), backed by mandatory `git diff --stat` checks and `resume` trim passes. | [`backend.md`](./skills/codex-worker/references/backend.md) |
-| **05** | **L0–L3 Tiered Review + 2-Round Breaker** | Skips trivial diffs (`L0`), scales effort to real risk (`L1 high`, `L2 xhigh/max`), always asks before using Frontier `L3`, verifies every finding in source first, and hard-caps reviews at 2 rounds. | [`review.md`](./skills/codex-worker/references/review.md) |
+| **05** | **L0–L3 Review + Fresh Pre-Commit Sign-Off** | Skips pure docs/CSS (`L0`), scales effort to risk (`L1 high`, `L2 xhigh/max`, approval-gated `L3`), verifies every finding in source, and requires a fresh read-only `0 P0/P1` sign-off on the final diff before proposing commit/push (hard-capped at 2 rounds). | [`review.md`](./skills/codex-worker/references/review.md) |
 | **06** | **Unified Batched `imagegen`** | Keeps visual direction, aspect ratios, and text negative space in Antigravity while batching raster creation through Codex `imagegen` and inspecting every asset before using it in code. | [`imagegen.md`](./skills/codex-worker/references/imagegen.md) |
 
 ---
@@ -146,7 +146,7 @@ Standard skill calls pass `--effort` explicitly (when omitted, Codex inherits CL
 | **Fast / Trim** | Workhorse (e.g. `gpt-6.2-sol`) | `medium` | Targeted follow-ups, `resume` diff-trimming, batched `imagegen` |
 | **Standard / L1** | Workhorse (e.g. `gpt-6.2-sol`) | `high` | Standard backend features, L1 routine review |
 | **Deep / Blind Plan / L2** | Workhorse (e.g. `gpt-6.2-sol`) | `xhigh` / `max` | Blind architecture planning & 1-round critique (`xhigh` default; `max` for irreversible migrations/auth/sync), concurrency, cross-module closeout (`xhigh`), high-risk auth/billing/release scripts (`max`) |
-| **Final Gate / L3** | Frontier (e.g. `gpt-6.2-astra`) | `max` | High-stakes release audit or unsolved RCA — **explicit user approval required, never auto-triggered** |
+| **Final Gate / L3** | Frontier (e.g. `gpt-6.2-astra`) | `max` | High-stakes release audit or unsolved RCA — **explicit user approval required (or pre-approved via explicit Monitor preset), never auto-triggered** |
 
 ---
 
@@ -179,9 +179,10 @@ skills/codex-worker/scripts/run_codex.sh \
   --cwd /path/to/repo \
   --review-flag --uncommitted
 
-# Custom-criteria read-only L2 audit (combine explicit scope + custom checklist)
+# Custom-criteria read-only L2 audit (combine explicit scope + custom checklist; omit --effort if covered by presets)
 skills/codex-worker/scripts/run_codex.sh \
   --mode exec \
+  --stage review \
   --sandbox read-only \
   --effort xhigh \
   --cwd /path/to/repo \

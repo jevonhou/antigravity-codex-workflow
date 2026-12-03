@@ -246,12 +246,15 @@ apply_stage_presets() {
           const projMatch = findMatch(cwd) || (gitRoot && gitRoot !== cwd ? findMatch(gitRoot) : null);
           const projStage = projMatch?.entry?.stages?.[stage] || {};
           const globalStage = data.global?.[stage] || {};
-          const model = String(projStage.model || globalStage.model || "").trim();
-          const effort = String(projStage.effort || globalStage.effort || "").trim();
-          const source = projStage.model || projStage.effort
-            ? `project:${projMatch.key}:${stage}`
-            : (globalStage.model || globalStage.effort ? `global:${stage}` : "");
-          process.stdout.write(`${model}\n${effort}\n${source}\n`);
+          const projModel = String(projStage.model || "").trim();
+          const projEffort = String(projStage.effort || "").trim();
+          const globModel = String(globalStage.model || "").trim();
+          const globEffort = String(globalStage.effort || "").trim();
+          const model = projModel || globModel;
+          const modelSrc = projModel ? `project:${projMatch.key}:${stage}` : (globModel ? `global:${stage}` : "");
+          const effort = projEffort || globEffort;
+          const effortSrc = projEffort ? `project:${projMatch.key}:${stage}` : (globEffort ? `global:${stage}` : "");
+          process.stdout.write(`${model}\n${modelSrc}\n${effort}\n${effortSrc}\n`);
         } catch {}
       ' "$presets_file" "$lookup_cwd" "$git_main_root" "$EFFECTIVE_STAGE" 2>/dev/null || true)"
     elif command -v python3 >/dev/null 2>&1; then
@@ -281,36 +284,57 @@ try:
     pm = find_match(cwd) or (find_match(git_root) if git_root and git_root != cwd else None)
     ps = ((pm[1].get("stages") or {}).get(stage) or {}) if pm and isinstance(pm[1], dict) else {}
     gs = ((data.get("global") or {}).get(stage) or {}) if isinstance(data.get("global"), dict) else {}
-    m = str(ps.get("model") or gs.get("model") or "").strip()
-    e = str(ps.get("effort") or gs.get("effort") or "").strip()
-    src = f"project:{pm[0]}:{stage}" if (ps.get("model") or ps.get("effort")) else (f"global:{stage}" if (gs.get("model") or gs.get("effort")) else "")
-    sys.stdout.write(f"{m}\n{e}\n{src}\n")
+    pm_m = str(ps.get("model") or "").strip()
+    pm_e = str(ps.get("effort") or "").strip()
+    gm_m = str(gs.get("model") or "").strip()
+    gm_e = str(gs.get("effort") or "").strip()
+    m = pm_m or gm_m
+    m_src = f"project:{pm[0]}:{stage}" if pm_m else (f"global:{stage}" if gm_m else "")
+    e = pm_e or gm_e
+    e_src = f"project:{pm[0]}:{stage}" if pm_e else (f"global:{stage}" if gm_e else "")
+    sys.stdout.write(f"{m}\n{m_src}\n{e}\n{e_src}\n")
 except Exception:
     pass
 ' "$presets_file" "$lookup_cwd" "$git_main_root" "$EFFECTIVE_STAGE" 2>/dev/null || true)"
     fi
     if [[ -n "$lookup_out" ]]; then
+      local preset_model_src=""
+      local preset_effort_src=""
       {
         IFS= read -r preset_model || true
+        IFS= read -r preset_model_src || true
         IFS= read -r preset_effort || true
-        IFS= read -r PRESET_SOURCE || true
+        IFS= read -r preset_effort_src || true
       } <<< "$lookup_out"
+      local used_model_src=""
+      local used_effort_src=""
+      if [[ "$MODEL_CLI_SET" -eq 0 && -n "$preset_model" ]]; then
+        MODEL="$preset_model"
+        used_model_src="$preset_model_src"
+      fi
+      if [[ "$EFFORT_CLI_SET" -eq 0 && -n "$preset_effort" ]]; then
+        EFFORT="$preset_effort"
+        used_effort_src="$preset_effort_src"
+      fi
+      if [[ -n "$used_model_src" && -n "$used_effort_src" ]]; then
+        if [[ "$used_model_src" == "$used_effort_src" ]]; then
+          PRESET_SOURCE="$used_model_src (model=$MODEL, effort=$EFFORT)"
+        else
+          PRESET_SOURCE="model=$MODEL [$used_model_src], effort=$EFFORT [$used_effort_src]"
+        fi
+      elif [[ -n "$used_model_src" ]]; then
+        PRESET_SOURCE="$used_model_src (model=$MODEL)"
+      elif [[ -n "$used_effort_src" ]]; then
+        PRESET_SOURCE="$used_effort_src (effort=$EFFORT)"
+      fi
     fi
   fi
 
-  if [[ "$MODEL_CLI_SET" -eq 0 ]]; then
-    if [[ -n "$preset_model" ]]; then
-      MODEL="$preset_model"
-    elif [[ -n "${CODEX_WORKER_MODEL:-}" ]]; then
-      MODEL="$CODEX_WORKER_MODEL"
-    fi
+  if [[ "$MODEL_CLI_SET" -eq 0 && -z "$MODEL" && -n "${CODEX_WORKER_MODEL:-}" ]]; then
+    MODEL="$CODEX_WORKER_MODEL"
   fi
-  if [[ "$EFFORT_CLI_SET" -eq 0 ]]; then
-    if [[ -n "$preset_effort" ]]; then
-      EFFORT="$preset_effort"
-    elif [[ -n "${CODEX_WORKER_EFFORT:-}" ]]; then
-      EFFORT="$CODEX_WORKER_EFFORT"
-    fi
+  if [[ "$EFFORT_CLI_SET" -eq 0 && -z "$EFFORT" && -n "${CODEX_WORKER_EFFORT:-}" ]]; then
+    EFFORT="$CODEX_WORKER_EFFORT"
   fi
 }
 
@@ -419,6 +443,7 @@ write_state_file() {
     printf '  "conversationTitle": "%s",\n' "$(json_escape "$CONVERSATION_TITLE")"
     printf '  "mode": "%s",\n' "$(json_escape "$MODE")"
     printf '  "stage": "%s",\n' "$(json_escape "$EFFECTIVE_STAGE")"
+    printf '  "presetSource": "%s",\n' "$(json_escape "$PRESET_SOURCE")"
     printf '  "model": "%s",\n' "$(json_escape "$MODEL")"
     printf '  "effort": "%s",\n' "$(json_escape "$EFFORT")"
     printf '  "sandbox": "%s",\n' "$(json_escape "$state_sandbox")"
@@ -483,6 +508,7 @@ emit_report() {
 
   echo "status: $status_label (exit $exit_code)"
   echo "mode: $MODE"
+  [[ -n "$PRESET_SOURCE" ]] && echo "preset: $PRESET_SOURCE"
   echo "cwd: $report_cwd"
   [[ -n "$extracted_session" ]] && echo "session_id: $extracted_session"
   [[ -n "$tokens_used" ]] && echo "tokens_used: $tokens_used"

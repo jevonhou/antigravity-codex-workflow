@@ -667,10 +667,13 @@ set -e
 assert_eq "$RC_STAGE" "2" "rejects invalid --stage with exit 2"
 assert_contains "$ERR_STAGE" "unsupported --stage" "prints stage error message"
 
-# Global preset applies when --model/--effort omitted
-PATH="$FAKE_BIN:$PATH" MOCK_CODEX_ARGS_FILE="$TMP_ROOT/preset-global.args" \
+# Global preset applies when --model/--effort omitted and reports preset source
+PRESET_GLOBAL_OUT="$(
+  PATH="$FAKE_BIN:$PATH" MOCK_CODEX_ARGS_FILE="$TMP_ROOT/preset-global.args" \
   CODEX_WORKER_STATE_DIR="$PRESETS_STATE_DIR" CODEX_WORKER_MODEL= CODEX_WORKER_EFFORT= \
-  bash "$WRAPPER" --cwd "$PRESET_SIBLING" --stage backend --prompt "Use global backend preset" >/dev/null
+  bash "$WRAPPER" --cwd "$PRESET_SIBLING" --stage backend --prompt "Use global backend preset"
+)"
+assert_contains "$PRESET_GLOBAL_OUT" "preset: global:backend (model=gpt-6.2-sol, effort=high)" "prints active preset source when preset applies"
 assert_contains "$(cat "$TMP_ROOT/preset-global.args")" "ARG=gpt-6.2-sol" "global preset applies model to non-matching sibling dir"
 assert_contains "$(cat "$TMP_ROOT/preset-global.args")" 'ARG=model_reasoning_effort="high"' "global preset applies effort"
 
@@ -687,17 +690,36 @@ fi
 assert_contains "$(cat "$TMP_ROOT/preset-effort-only.args")" 'ARG=model_reasoning_effort="xhigh"' "effort-only preset applies effort cleanly without IFS shift"
 
 # Project preset overrides model in subdirectory while inheriting global effort; mode review auto-selects stage=review
-PATH="$FAKE_BIN:$PATH" MOCK_CODEX_ARGS_FILE="$TMP_ROOT/preset-proj-review.args" \
+PRESET_MIXED_OUT="$(
+  PATH="$FAKE_BIN:$PATH" MOCK_CODEX_ARGS_FILE="$TMP_ROOT/preset-proj-review.args" \
   CODEX_WORKER_STATE_DIR="$PRESETS_STATE_DIR" CODEX_WORKER_MODEL= CODEX_WORKER_EFFORT= \
-  bash "$WRAPPER" --mode review --cwd "$PRESET_SUB" --review-flag --uncommitted </dev/null >/dev/null
+  bash "$WRAPPER" --mode review --cwd "$PRESET_SUB" --review-flag --uncommitted </dev/null
+)"
+assert_contains "$PRESET_MIXED_OUT" "preset: model=gpt-6.2-astra [project:$PRESET_PROJ:review], effort=xhigh [global:review]" "mixed project+global preset attributes each field to its actual source"
 assert_contains "$(cat "$TMP_ROOT/preset-proj-review.args")" "ARG=gpt-6.2-astra" "project preset overrides model in nested subdirectory"
 assert_contains "$(cat "$TMP_ROOT/preset-proj-review.args")" 'ARG=review_model="gpt-6.2-astra"' "project preset also overrides review_model"
 assert_contains "$(cat "$TMP_ROOT/preset-proj-review.args")" 'ARG=model_reasoning_effort="xhigh"' "project preset inherits global effort when blank"
 
-# Explicit CLI --model/--effort always override project and global presets
-PATH="$FAKE_BIN:$PATH" MOCK_CODEX_ARGS_FILE="$TMP_ROOT/preset-cli-override.args" \
+# Single-field CLI --model override on mixed preset must attribute only the actually-used global effort
+PRESET_PARTIAL_OUT="$(
+  PATH="$FAKE_BIN:$PATH" MOCK_CODEX_ARGS_FILE="$TMP_ROOT/preset-partial.args" \
   CODEX_WORKER_STATE_DIR="$PRESETS_STATE_DIR" CODEX_WORKER_MODEL= CODEX_WORKER_EFFORT= \
-  bash "$WRAPPER" --cwd "$PRESET_SUB" --stage review --model custom-override --effort low --prompt "Explicit override" >/dev/null
+  bash "$WRAPPER" --cwd "$PRESET_SUB" --stage review --model cli-only-model --prompt "Partial override"
+)"
+assert_contains "$PRESET_PARTIAL_OUT" "preset: global:review (effort=xhigh)" "partial CLI --model override reports only the adopted global effort source"
+
+# Explicit CLI --model/--effort always override project and global presets (and must not claim preset applied)
+PRESET_OVERRIDE_OUT="$(
+  PATH="$FAKE_BIN:$PATH" MOCK_CODEX_ARGS_FILE="$TMP_ROOT/preset-cli-override.args" \
+  CODEX_WORKER_STATE_DIR="$PRESETS_STATE_DIR" CODEX_WORKER_MODEL= CODEX_WORKER_EFFORT= \
+  bash "$WRAPPER" --cwd "$PRESET_SUB" --stage review --model custom-override --effort low --prompt "Explicit override"
+)"
+if grep -Fq -- "preset:" <<<"$PRESET_OVERRIDE_OUT"; then
+  echo "FAIL: explicit CLI override must not report preset line" >&2
+  FAIL=$((FAIL + 1))
+else
+  PASS=$((PASS + 1))
+fi
 assert_contains "$(cat "$TMP_ROOT/preset-cli-override.args")" "ARG=custom-override" "explicit --model beats project preset"
 assert_contains "$(cat "$TMP_ROOT/preset-cli-override.args")" 'ARG=model_reasoning_effort="low"' "explicit --effort beats global preset"
 

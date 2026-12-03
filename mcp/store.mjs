@@ -108,6 +108,24 @@ function normalizeProjectKey(rawPath) {
   return resolved.length > 1 ? resolved.replace(/\/+$/, '') : resolved;
 }
 
+function safeMatchesProjectKey(rawKey, key) {
+  try {
+    return normalizeProjectKey(rawKey) === key;
+  } catch {
+    return false;
+  }
+}
+
+function removeProjectPresetAliases(projects, key) {
+  let alias;
+  for (const rawKey of Object.keys(projects)) {
+    if (rawKey === key || !safeMatchesProjectKey(rawKey, key)) continue;
+    if (isPlainObject(projects[rawKey])) alias = projects[rawKey];
+    delete projects[rawKey];
+  }
+  return alias;
+}
+
 function normalizeStageMap(rawStages, { strict = false } = {}) {
   const result = emptyStageMap();
   if (!rawStages || typeof rawStages !== 'object') return result;
@@ -139,12 +157,15 @@ function normalizeStageMap(rawStages, { strict = false } = {}) {
 }
 
 export function readPresets(stateDir, env = process.env) {
+  return readPresetsFile(resolvePresetsFile(stateDir, env));
+}
+
+function readPresetsFile(presetsFile) {
   const fallback = { version: 1, global: emptyStageMap(), projects: {} };
-  const presetsFile = resolvePresetsFile(stateDir, env);
   if (!presetsFile) return fallback;
   try {
     const raw = JSON.parse(fs.readFileSync(presetsFile, 'utf8'));
-    if (!raw || typeof raw !== 'object') return fallback;
+    if (!isPlainObject(raw)) throw new Error('Invalid presets file: expected an object');
     const projects = {};
     if (raw.projects && typeof raw.projects === 'object') {
       for (const [rawKey, entry] of Object.entries(raw.projects)) {
@@ -175,15 +196,51 @@ export function readPresets(stateDir, env = process.env) {
   }
 }
 
+function readRawPresetsFile(presetsFile) {
+  const defaults = { version: 1, global: {}, projects: {} };
+  let raw;
+  try {
+    raw = JSON.parse(fs.readFileSync(presetsFile, 'utf8'));
+  } catch (err) {
+    if (err.code === 'ENOENT') return defaults;
+    throw err;
+  }
+  if (!isPlainObject(raw)) throw new Error('Invalid presets file: expected an object');
+  if (raw.version !== undefined && raw.version !== 1) {
+    throw new Error(`Unsupported presets schema version: ${raw.version}`);
+  }
+  for (const section of ['global', 'projects']) {
+    if (raw[section] !== undefined && !isPlainObject(raw[section])) {
+      throw new Error(`Invalid presets file: ${section} must be an object`);
+    }
+  }
+  return { ...defaults, ...raw };
+}
+
 function isPlainObject(val) {
   return Boolean(val) && typeof val === 'object' && !Array.isArray(val);
 }
 
-export function writePresets(stateDir, payload, env = process.env) {
-  const presetsFile = resolvePresetsFile(stateDir, env);
-  if (!presetsFile) {
-    throw new Error('Presets file is disabled; cannot save presets');
+function normalizeProjectLabel(label, key) {
+  return typeof label === 'string' && label.trim()
+    ? label.trim().replace(/[\r\n\x00-\x1f]/g, ' ').slice(0, 80)
+    : path.basename(key) || key;
+}
+
+function normalizeProjectPreset(entry, key) {
+  if (!isPlainObject(entry)) {
+    throw new Error(`Invalid project preset entry for ${key}`);
   }
+  if (entry.stages !== undefined && !isPlainObject(entry.stages)) {
+    throw new Error(`Invalid stages object for ${key}`);
+  }
+  return {
+    label: normalizeProjectLabel(entry.label, key),
+    stages: normalizeStageMap(entry.stages, { strict: true }),
+  };
+}
+
+function normalizePresetsPayload(payload) {
   if (!isPlainObject(payload) || !isPlainObject(payload.global) || !isPlainObject(payload.projects)) {
     throw new Error('Invalid presets payload: global and projects objects are required');
   }
@@ -193,31 +250,141 @@ export function writePresets(stateDir, payload, env = process.env) {
     projects: {},
   };
   for (const [rawKey, entry] of Object.entries(payload.projects)) {
-    if (!isPlainObject(entry)) {
-      throw new Error(`Invalid project preset entry for ${rawKey}`);
-    }
     const key = normalizeProjectKey(rawKey);
-    const label =
-      typeof entry.label === 'string' && entry.label.trim()
-        ? entry.label.trim().replace(/[\r\n\x00-\x1f]/g, ' ').slice(0, 80)
-        : path.basename(key) || key;
-    if (entry.stages !== undefined && !isPlainObject(entry.stages)) {
-      throw new Error(`Invalid stages object for ${rawKey}`);
-    }
-    normalized.projects[key] = {
-      label,
-      stages: normalizeStageMap(entry.stages, { strict: true }),
-    };
+    normalized.projects[key] = normalizeProjectPreset(entry, key);
   }
-  const dir = path.dirname(presetsFile);
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const tmp = path.join(dir, `.presets.${process.pid}.${Date.now()}.tmp`);
-  fs.writeFileSync(tmp, `${JSON.stringify(normalized, null, 2)}\n`, {
-    encoding: 'utf8',
-    mode: 0o600,
-  });
-  fs.renameSync(tmp, presetsFile);
   return normalized;
+}
+
+function mutatePresets(stateDir, env, update) {
+  const presetsFile = resolvePresetsFile(stateDir, env);
+  if (!presetsFile) throw new Error('Presets file is disabled; cannot save presets');
+  fs.mkdirSync(path.dirname(presetsFile), { recursive: true, mode: 0o700 });
+
+  const lock = `${presetsFile}.lock`;
+  const candidate = fs.mkdtempSync(`${lock}.${process.pid}.`);
+  const owner = path.basename(candidate);
+  const staged = path.join(lock, owner);
+  const deadline = Date.now() + 500;
+  const retry = new Int32Array(new SharedArrayBuffer(4));
+  try {
+    // A nonempty directory cannot be replaced by rename. Each owner stages its write in
+    // a unique file so reclaiming a stale owner also prevents its later commit.
+    fs.writeFileSync(path.join(candidate, owner), '', { flag: 'wx', mode: 0o600 });
+    while (true) {
+      try {
+        fs.renameSync(candidate, lock);
+        break;
+      } catch (err) {
+        let windowsDirectoryConflict = false;
+        if (process.platform === 'win32' && ['EACCES', 'EPERM', 'EISDIR'].includes(err.code)) {
+          const lockStat = fs.statSync(lock, { throwIfNoEntry: false });
+          windowsDirectoryConflict = !lockStat || lockStat.isDirectory();
+        }
+        if (err.code !== 'ENOTEMPTY' && err.code !== 'EEXIST' && !windowsDirectoryConflict) throw err;
+      }
+      if (Date.now() >= deadline) throw new Error(`Timed out waiting for presets lock: ${lock}`);
+      try {
+        for (const name of fs.readdirSync(lock)) {
+          const entry = path.join(lock, name);
+          const stat = fs.statSync(entry, { throwIfNoEntry: false });
+          if (stat && Date.now() - stat.mtimeMs > 10_000) fs.rmSync(entry, { force: true });
+        }
+      } catch (err) {
+        if (err.code !== 'ENOENT') throw err;
+      }
+      try { fs.rmdirSync(lock); } catch {}
+      Atomics.wait(retry, 0, 0, 10);
+    }
+    const next = update(readRawPresetsFile(presetsFile));
+    fs.writeFileSync(staged, `${JSON.stringify(next, null, 2)}\n`, { encoding: 'utf8', flag: 'r+' });
+    fs.renameSync(staged, presetsFile);
+    return next;
+  } finally {
+    fs.rmSync(candidate, { recursive: true, force: true });
+    fs.rmSync(staged, { force: true });
+    try {
+      fs.rmdirSync(lock);
+    } catch (err) {
+      if (err.code !== 'ENOENT' && err.code !== 'ENOTEMPTY' && err.code !== 'EEXIST') throw err;
+    }
+  }
+}
+
+export function writePresets(stateDir, payload, env = process.env) {
+  return mutatePresets(stateDir, env, () => normalizePresetsPayload(payload));
+}
+
+export function resetGlobalPresetsOnDisk(stateDir, env = process.env) {
+  return mutatePresets(stateDir, env, (current) => ({ ...current, global: {} }));
+}
+
+export function saveGlobalPresetsOnDisk(stateDir, globalStages, env = process.env) {
+  return mutatePresets(stateDir, env, (current) => {
+    if (!isPlainObject(globalStages)) throw new Error('Invalid presets payload: global object is required');
+    return { ...current, global: normalizeStageMap(globalStages, { strict: true }) };
+  });
+}
+
+export function patchStageFieldOnDisk(stateDir, patch, env = process.env) {
+  const { scope, projectPath, label, stage, field, value } = patch;
+  if (scope !== 'global' && scope !== 'project') throw new Error('Invalid preset scope');
+  if (!PRESET_STAGES.includes(stage)) throw new Error('Invalid preset stage');
+  if (field !== 'model' && field !== 'effort') throw new Error('Invalid preset field');
+  if (typeof value !== 'string') throw new Error('Preset field value must be a string');
+  const normalizedValue = field === 'model' ? sanitizeModelName(value) : sanitizeEffort(value);
+
+  return mutatePresets(stateDir, env, (current) => {
+    let stages = current.global;
+    if (scope === 'project') {
+      const key = normalizeProjectKey(projectPath);
+      const alias = removeProjectPresetAliases(current.projects, key);
+      const existing = current.projects[key];
+      const entry = isPlainObject(existing) ? existing : alias ?? { label: normalizeProjectLabel(label, key) };
+      if (!isPlainObject(entry.stages)) entry.stages = {};
+      current.projects[key] = entry;
+      stages = entry.stages;
+    }
+
+    const entry = isPlainObject(stages[stage]) ? stages[stage] : {};
+    entry[field] = normalizedValue;
+    if (scope === 'global' && !entry.model && !entry.effort &&
+        Object.keys(entry).every((key) => key === 'model' || key === 'effort')) {
+      delete stages[stage];
+    } else {
+      stages[stage] = entry;
+    }
+    return current;
+  });
+}
+
+export function addProjectPresetOnDisk(stateDir, projectPath, label, env = process.env) {
+  return mutatePresets(stateDir, env, (current) => {
+    const key = normalizeProjectKey(projectPath);
+    const alias = removeProjectPresetAliases(current.projects, key);
+    if (!isPlainObject(current.projects[key])) {
+      current.projects[key] = alias ?? { label: normalizeProjectLabel(label, key), stages: {} };
+    }
+    return current;
+  });
+}
+
+export function upsertProjectPresetOnDisk(stateDir, projectPath, projectEntry, env = process.env) {
+  return mutatePresets(stateDir, env, (current) => {
+    const key = normalizeProjectKey(projectPath);
+    removeProjectPresetAliases(current.projects, key);
+    current.projects[key] = normalizeProjectPreset(projectEntry, key);
+    return current;
+  });
+}
+
+export function removeProjectPresetOnDisk(stateDir, projectPath, env = process.env) {
+  return mutatePresets(stateDir, env, (current) => {
+    const key = normalizeProjectKey(projectPath);
+    removeProjectPresetAliases(current.projects, key);
+    delete current.projects[key];
+    return current;
+  });
 }
 
 export function getPresetsSnapshot(stateDir, env = process.env) {
@@ -587,11 +754,27 @@ function buildRunSummary(record, nowMs, { supersededLog = false, supersededOut =
   };
 }
 
-export function listRuns(stateDir, { limit = DEFAULT_LIMIT, nowMs = Date.now() } = {}) {
+export function countActivePresets(presets) {
+  let count = 0;
+  for (const stage of PRESET_STAGES) {
+    const g = presets?.global?.[stage];
+    if (g?.model || g?.effort) count += 1;
+  }
+  for (const entry of Object.values(presets?.projects || {})) {
+    for (const stage of PRESET_STAGES) {
+      const s = entry?.stages?.[stage];
+      if (s?.model || s?.effort) count += 1;
+    }
+  }
+  return count;
+}
+
+export function listRuns(stateDir, { limit = DEFAULT_LIMIT, nowMs = Date.now(), env = process.env } = {}) {
   const result = {
     stateDir,
     updatedAt: new Date(nowMs).toISOString(),
     prefs: readUiPrefs(stateDir),
+    activePresetCount: countActivePresets(readPresets(stateDir, env)),
     counts: { total: 0, running: 0, ok: 0, failed: 0, other: 0 },
     runs: [],
   };

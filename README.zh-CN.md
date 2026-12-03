@@ -59,7 +59,7 @@
 - **新方案拿不准**：*“想给应用加离线同步，但拿不准怎么设计靠谱，先别写代码。”*
   *(Antigravity 自动拉 Codex 并行双盲出方案——不给草稿防附和，真有大方向分歧才互批 1 轮，最后对照源码合并给你拍板。)*
 - **直接提产品需求**：*“帮我加上会员订阅和账单管理。”*
-  *(不用你提“前后端”：Antigravity 自动定契约、包揽界面与视觉，把独立后端带着防过度防御护栏派给 Codex；要是发现只是几十行小改，直接本地顺手做完不折腾。)*
+  *(不用你提“前后端”：Antigravity 自动定契约、包揽界面与视觉，把后端、脚本、纯逻辑与逻辑类返修带着防过度防御护栏交给 Codex 精准实施。)*
 - **改完一大片怕有坑**：*“刚改完一大片代码，提交前帮我仔细查查有没有坑。”*
   *(按改动风险自动挑 L0–L3 强度、锁死只读审查，逐条对照源码验真，最多 2 轮熔断不套娃。)*
 - **页面缺配图**：*“首页还差几张配图，帮我一起画出来放上去。”*
@@ -128,9 +128,9 @@ mkdir -p "$(dirname "$TARGET")" && cp -R skills/codex-worker "$TARGET"
 | :-: | :--- | :--- | :--- |
 | **01** | **零噪音封装（`run_codex.sh`）** | 机械屏蔽 MCP/Hook 刷屏日志、只回传 `-o` 干净终稿、`resume` 严格校验 UUID、通过 `CODEX_WORKER_ACTIVE=1` 阻止嵌套套娃、支持 `--worktree` 隔离，并在取消时清理整个子进程组（`TERM` → 有界 `KILL`）后再输出工作树快照。 | [`run_codex.sh`](./skills/codex-worker/scripts/run_codex.sh) |
 | **02** | **双盲独立规划 + 至多 1 轮互批** | 只把你的原始需求和代码路径给 Codex（绝不给它看 Antigravity 草稿），避免客气附和；两边大方向真打架时才互挑 1 轮刺，绝不吵个没完。 | [`plan.md`](./skills/codex-worker/references/plan.md) |
-| **03** | **前后端分工 + 小活不派** | Antigravity 管整体方案、接口契约、全部前端界面和 Diff 验收；Codex 专攻后端与无 UI 纯逻辑。几十行小改或紧耦合联调直接自己干，省得派活比干活还慢。 | [`backend.md`](./skills/codex-worker/references/backend.md) |
+| **03** | **优势分工 + 逻辑优先委派** | Antigravity 管整体方案、接口契约、前端界面与视觉、Diff/实屏验收；Codex 专攻后端、脚本、状态机/解析器与审查确认的逻辑类返修，避免漏边界。 | [`backend.md`](./skills/codex-worker/references/backend.md) |
 | **04** | **防过度防御 + 测试预算** | 约束 Codex 只在外层入口做参数校验，内部代码直来直去、不乱加无用抽象和水测试；交付必查 `git diff --stat`，臃肿就直接裁剪或续跑返修。 | [`backend.md`](./skills/codex-worker/references/backend.md) |
-| **05** | **L0–L3 分级审查 + 2 轮熔断** | 小改动跳过审查，常规用 `high`，跨模块用 `xhigh`，高危用 `max`，旗舰档 L3 必须先问你同意；每条审查意见都先核对源码再动，最多审 2 轮就收口。 | [`review.md`](./skills/codex-worker/references/review.md) |
+| **05** | **L0–L3 审查 + 提交前独立终审门禁** | 纯文案/样式跳过审查，代码改动按风险分级只读审查；修完后须由**新开只读会话**确认最终 Diff 达 `0 P0/P1` 放行后再提请用户提交/推送（硬上限 2 轮）。 | [`review.md`](./skills/codex-worker/references/review.md) |
 | **06** | **统一批量出图（`imagegen`）** | 需要走 Codex 画图时，由 Antigravity 把关审美、比例和排版留白，多张图打包一次生成直落目标目录，看图验过再上页面。 | [`imagegen.md`](./skills/codex-worker/references/imagegen.md) |
 
 ---
@@ -146,7 +146,7 @@ mkdir -p "$(dirname "$TARGET")" && cp -R skills/codex-worker "$TARGET"
 | **轻量 / 裁剪 / 出图** | 主力档（如 `gpt-6.2-sol`） | `medium` | 小幅返修、`resume` 裁剪臃肿测试、批量 `imagegen` |
 | **常规开发 / L1 审查** | 主力档（如 `gpt-6.2-sol`） | `high` | 标准后端接口、单模块 L1 审查 |
 | **双盲规划 / 深度开发 / L2** | 主力档（如 `gpt-6.2-sol`） | `xhigh` / `max` | 双盲架构规划与 1 轮互批（默认 `xhigh`，不可逆核心迁移/鉴权/同步升 `max`）、并发难题、跨模块收口（`xhigh`）、鉴权/资金/发版脚本高风险审查（`max`） |
-| **终审门禁 / L3 审查** | 旗舰档（如 `gpt-6.2-astra`） | `max` | 关键发版终审或 L2 没挖出来的疑难 Bug——**必须先征得你同意，绝不自动调用** |
+| **终审门禁 / L3 审查** | 旗舰档（如 `gpt-6.2-astra`） | `max` | 关键发版终审或 L2 没挖出来的疑难 Bug——**必须先征得你同意（或已在 Monitor 预设里显式配好），绝不自动调用** |
 
 ---
 
@@ -179,9 +179,10 @@ skills/codex-worker/scripts/run_codex.sh \
   --cwd /path/to/repo \
   --review-flag --uncommitted
 
-# 带自定义检查清单的只读 L2 审计（同时指定范围与自定义要求时用 exec read-only）
+# 带自定义检查清单的只读 L2 审计（同时指定范围与自定义要求时用 exec read-only；若预设已配档位可省 --effort）
 skills/codex-worker/scripts/run_codex.sh \
   --mode exec \
+  --stage review \
   --sandbox read-only \
   --effort xhigh \
   --cwd /path/to/repo \
