@@ -8,9 +8,11 @@ description: >-
       "not sure on the architecture yet") -> blind read-only planning + max 1-round critique;
   (2) building a feature that includes substantial backend, API, DB, or UI-free pure logic
       ("加上会员订阅和账单管理", "add subscription billing") -> automatic FE/BE split + anti-bloat guardrails;
-  (3) finishing non-trivial multi-file edits before commit/ship ("提交前查查有没有坑",
+  (3) conserving Antigravity quota or asking Antigravity to supervise / act as tech lead instead of coding directly
+      ("省点额度，你看着弄", "你当总控/大领导监督，开始吧", "save quota, just supervise and delegate coding") -> Supervisor / Full-Delegation Mode (fresh Codex per milestone, blind planning on complex items, read-only lookahead pipelining, host QA & sign-off);
+  (4) finishing non-trivial multi-file edits before commit/ship ("提交前查查有没有坑",
       "check for real bugs before commit") -> L0-L3 read-only review (cap 2); or
-  (4) creating real raster page artwork/illustrations ("首页还差几张配图", "need hero illustrations")
+  (5) creating real raster page artwork/illustrations ("首页还差几张配图", "need hero illustrations")
       -> batched Codex `imagegen` (fallback cleanly if unavailable or user prefers native).
 ---
 
@@ -32,6 +34,8 @@ Coordinate **Antigravity (Gemini)** and **OpenAI Codex CLI** with explicit role 
 | **Independent Reviewer** | **Codex (L0–L3 tiered, `read-only`)** | Tiered code audit & pre-commit sign-off in a fresh read-only session ([review.md](./references/review.md)); never modifies files during review |
 | **Unified Raster Asset Engine** | **Codex (`imagegen`)** | Batched raster image generation and editing under Antigravity's visual brief when using this workflow's image pipeline ([imagegen.md](./references/imagegen.md)) |
 
+> **Opt-in Supervisor / Full-Delegation Mode (Quota-Saving Orchestrator)**: When the user asks Antigravity to conserve quota, act purely as tech lead / supervisor, or delegate all code writing to Codex (especially across ordered multi-milestone roadmaps like `1A → 2 → 1B`), switch cleanly from the default FE/BE split to **Supervisor Mode** ([backend.md §4](./references/backend.md#4-supervisor-mode-quota-saving-full-delegation)): Antigravity writes zero production code by default, locks contracts (preserving blind read-only planning on complex milestones), dispatches each milestone to a **fresh Codex session**, scouts Milestone N+1 **read-only** while Codex builds Milestone N, audits every diff, runs real host tests and visual UI inspection, and closes with a fresh read-only sign-off (`0 P0/P1`).
+
 ## Core Rules
 
 1. **Always run through [run_codex.sh](./scripts/run_codex.sh).** The wrapper mechanically enforces `--color never`, isolates noisy MCP/hook logs out of Antigravity's context, prints only the clean `-o` final report, extracts `session_id` and `tokens_used` (requiring strict UUID format on `resume`), blocks nested `run_codex.sh` re-entry (`CODEX_WORKER_ACTIVE=1`), and cancels Codex's entire dedicated process group (with bounded `TERM` → `KILL` escalation) before emitting an interrupted recovery snapshot.
@@ -47,6 +51,7 @@ Load only the reference file needed for the active task:
 
 - **Blind independent planning (major architecture / schema / refactor)**: Read [plan.md](./references/plan.md). Pass ONLY the user's verbatim goal + repo pointers (zero Antigravity draft), run read-only in parallel, run at most **1 cross-critique round** only on material structural divergence, then verify assumptions and merge into one clear proposal.
 - **Backend, scripts, pure logic, or logic-level review fixes**: Read [backend.md](./references/backend.md). Prefer delegating logic/script/state-machine work and confirmed logic fixes to Codex (keep only pure visual/CSS/copy or trivial 1–5 line edits in Antigravity); lock the contract, dispatch with anti-bloat + test-budget guardrails, then audit `git diff`.
+- **Supervisor / Full-Delegation Mode (quota-saving orchestrator)**: Read [backend.md §4](./references/backend.md#4-supervisor-mode-quota-saving-full-delegation) (plus [plan.md](./references/plan.md) for complex milestones and [review.md](./references/review.md) for closeout). Antigravity stays strictly in architect/gatekeeper mode (no production code edits), pipelines read-only lookahead scouting for Milestone N+1 while a fresh Codex session builds Milestone N, verifies every milestone on the host (including visual UI checks), and requires a fresh read-only sign-off at the end.
 - **Independent code review & pre-commit sign-off**: Read [review.md](./references/review.md). Follow the L0–L3 tier matrix, verify every finding in source, delegate logic fixes to Codex when authorized, and require a **fresh read-only sign-off (`0 P0/P1`)** on the final diff before proposing commit/push (with a hard **2-round circuit breaker**).
 - **Unified raster image generation / editing**: Read [imagegen.md](./references/imagegen.md). Antigravity owns art direction, aspect ratio, and layout negative space while automatically routing single or batched raster assets through Codex (`imagegen`). Respect explicit requests to use Antigravity's native generator, and fall back gracefully if `codex` or `imagegen` is unavailable on the user's account.
 
