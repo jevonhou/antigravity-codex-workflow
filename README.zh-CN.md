@@ -39,7 +39,7 @@
 帮我把 https://github.com/jevonhou/antigravity-codex-workflow 安装为 Antigravity 插件：克隆到本地合适目录，先跑一遍 bash tests/run_codex.test.sh && node --test tests/mcp_monitor.test.mjs 确认全部通过，再把仓库根目录软链到 ~/.gemini/config/plugins/codex-worker（如果那里原本就有实体目录先停下来问我；如果之前装过指向同一仓库的 ~/.gemini/config/skills/codex-worker 旧软链，顺手清理掉避免重复加载）。
 ```
 
-> 装好后点 Antigravity 右侧辅助栏的 **`+`** 菜单即可随时打开 **Codex Monitor**。
+> 装好后可随时从 Antigravity **左侧主导航栏（全屏视图）** 或 **右侧辅助栏 `+` 菜单** 打开 **Codex Monitor**。
 
 **方式 B — 仅装纯 Skill（极简、零 Node 依赖）**，直接把下面这句话发给 **Antigravity**：
 
@@ -116,7 +116,7 @@ fi
 mkdir -p "$(dirname "$TARGET")" && cp -R skills/codex-worker "$TARGET"
 ```
 
-以插件安装后，随时在 Antigravity 右侧辅助栏的 `+` 菜单点开 **Codex Monitor** 即可实时查看按对话/项目分组的并发任务状态、模型与推理档位、执行轨迹、改动文件与报告，支持中英切换、弹窗确认一键安全停止运行中任务，以及全局或按项目分环节（`plan` / `backend` / `review` / `trim` / `imagegen`）预设模型与档位（纯官方 SEP-1865 MCP App，零 CDP 注入、零客户端重启、不触碰任何 Google/Codex 账号凭据或系统钥匙串）。如不需要本地状态文件，设置 `CODEX_WORKER_STATE_DIR=off` 即可关闭。
+以插件安装后，随时可从 Antigravity 左侧主导航栏（全屏视图）或右侧辅助栏 `+` 菜单点开 **Codex Monitor**，实时查看按对话/项目分组的并发任务状态、模型与推理档位、执行轨迹、改动文件与报告，支持中英切换、弹窗确认一键安全停止运行中任务，以及全局或按项目分环节（`plan` / `backend` / `review` / `trim` / `imagegen`）预设模型与档位（纯官方 SEP-1865 MCP App，零 CDP 注入、零客户端重启、不触碰任何 Google/Codex 账号凭据或系统钥匙串）。如不需要本地状态文件，设置 `CODEX_WORKER_STATE_DIR=off` 即可关闭。
 
 </details>
 

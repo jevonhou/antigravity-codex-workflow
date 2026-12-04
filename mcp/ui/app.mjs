@@ -2143,6 +2143,13 @@ document.addEventListener('keydown', (ev) => {
   }
 });
 
+window.addEventListener('resize', () => {
+  if (state.openDropdown) {
+    state.openDropdown = null;
+    render({ force: true });
+  }
+});
+
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     if (state.pollTimer) clearTimeout(state.pollTimer);

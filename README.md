@@ -39,7 +39,7 @@ Choose whichever fits your setup — both modes share the exact same workflow ru
 Please install https://github.com/jevonhou/antigravity-codex-workflow as an Antigravity plugin: clone it to a clean local directory, run `bash tests/run_codex.test.sh && node --test tests/mcp_monitor.test.mjs` first to verify everything passes, then link the repository root into ~/.gemini/config/plugins/codex-worker (if a non-symlink directory already exists there, stop and ask me first; if an old ~/.gemini/config/skills/codex-worker symlink exists pointing to the same repo, remove the duplicate skill symlink).
 ```
 
-> After installing, click `+` in Antigravity's right side pane and open **Codex Monitor** anytime.
+> After installing, open **Codex Monitor** anytime from Antigravity's left sidebar (full-page) or the right side-pane `+` menu.
 
 **Option B — Skill Only (Minimal, Zero Node)** — send this one sentence to **Antigravity**:
 
@@ -116,7 +116,7 @@ fi
 mkdir -p "$(dirname "$TARGET")" && cp -R skills/codex-worker "$TARGET"
 ```
 
-Once installed as a plugin, open **Codex Monitor** anytime from Antigravity's right side-pane `+` menu (100% compliant SEP-1865 MCP App — no CDP injection, no client restarts, and never reads Google/Codex account credentials or Keychain items). You can view live runs grouped by conversation/project, stop active runs safely with confirmation, switch EN/ZH UI locale, and configure global or per-project model & effort presets per stage (`plan` / `backend` / `review` / `trim` / `imagegen`). Set `CODEX_WORKER_STATE_DIR=off` if you prefer to disable local run-state files.
+Once installed as a plugin, open **Codex Monitor** anytime from Antigravity's left sidebar (full-page) or the right side-pane `+` menu (100% compliant SEP-1865 MCP App — no CDP injection, no client restarts, and never reads Google/Codex account credentials or Keychain items). You can view live runs grouped by conversation/project, stop active runs safely with confirmation, switch EN/ZH UI locale, and configure global or per-project model & effort presets per stage (`plan` / `backend` / `review` / `trim` / `imagegen`). Set `CODEX_WORKER_STATE_DIR=off` if you prefer to disable local run-state files.
 
 </details>
 

@@ -69,7 +69,10 @@ function buildToolsList() {
           resourceUri: APP_URI,
         },
         'com.google.antigravity/ui': {
-          entrypoints: [{ type: 'aux_pane', title: 'Codex Monitor' }],
+          entrypoints: [
+            { type: 'aux_pane', title: 'Codex Monitor' },
+            { type: 'global', title: 'Codex Monitor' },
+          ],
         },
       },
     },

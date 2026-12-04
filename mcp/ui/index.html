@@ -1514,6 +1514,16 @@
       50% { opacity: 0.35; }
     }
 
+    @media (min-width: 720px) {
+      .topbar, .detail-header, .filter-bar, .detail-footer {
+        padding-inline: max(20px, calc((100% - 860px) / 2));
+      }
+
+      .content {
+        padding: 16px max(20px, calc((100% - 860px) / 2)) 28px;
+      }
+    }
+
     @media (prefers-reduced-motion: reduce) {
       .spin, .live-pill:not(.idle) .pulse-dot, .group-running-badge .pulse-dot,
       .skeleton-line, .skeleton-pill, .skeleton-circle {

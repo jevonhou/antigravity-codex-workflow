@@ -247,7 +247,10 @@ test('MCP server exposes SEP-1865 app metadata, app-only tools, and bundled HTML
   const openTool = tools.find((t) => t.name === 'open_codex_monitor');
   assert.ok(openTool);
   assert.equal(openTool._meta.ui.resourceUri, 'ui://codex-monitor/app.html');
-  assert.equal(openTool._meta['com.google.antigravity/ui'].entrypoints[0].type, 'aux_pane');
+  assert.deepEqual(openTool._meta['com.google.antigravity/ui'].entrypoints, [
+    { type: 'aux_pane', title: 'Codex Monitor' },
+    { type: 'global', title: 'Codex Monitor' },
+  ]);
 
   const appOnlyTools = tools.filter((t) => t.name !== 'open_codex_monitor');
   assert.equal(appOnlyTools.length, 7);
