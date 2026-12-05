@@ -58,9 +58,9 @@ End with an explicit verdict line: `SIGN-OFF: PASS (0 P0, 0 P1)` or `SIGN-OFF: B
    - **External / Environment Dependency** — e.g., missing signing cert or external service; report clearly, do not fake a fix.
    - **False Positive / Over-Defensive** — discard and note briefly if helpful.
 2. **Fix with clear ownership & zero file overlap when edits are authorized**:
-   - Prefer delegating **backend, script, parser, state-machine, and logic-level review fixes** to Codex (either via a scoped fix turn or `--mode resume` on the implementation session) so boundary conditions are implemented rigidly without regressions; Antigravity owns frontend visual/CSS/copy fixes and keeps file lists strictly disjoint if editing concurrently.
+   - Under **Standard Split**, prefer delegating **backend, script, parser, state-machine, and logic-level review fixes** to Codex (either via a scoped fix turn or `--mode resume` on the implementation session) so boundary conditions are implemented rigidly without regressions; Antigravity owns frontend visual/CSS/copy fixes (or truly trivial 1–5 line typos) and keeps file lists strictly disjoint if editing concurrently.
+   - Under **Supervisor Mode** ([backend.md §4](./backend.md#4-supervisor-mode-quota-saving-full-delegation)), continue delegating all code, copy, and UI fixes to Codex (asking the user before making any direct CSS tweak).
    - Antigravity inspects the resulting `git diff` and runs real build/test checks before sign-off.
-   - Only handle truly trivial 1–5 line typos or pure visual/copy fixes directly in Antigravity.
 3. **Ratchet confirmed bugs into mechanical guards**:
    When fixing a confirmed bug or user-corrected mistake, block the entire bug class in the same change by priority:
    1. **Mechanical check** (type constraint, lint rule, or 1 focused guard test with an actionable error message)

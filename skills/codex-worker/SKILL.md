@@ -1,19 +1,19 @@
 ---
 name: codex-worker
 description: >-
-  Automatically pair Google Antigravity (Gemini) with local OpenAI Codex CLI (`codex exec`)
-  without requiring the user to mention "Codex" or inject global rules. Complements (never
-  replaces) refactoring or UX skills. Trigger automatically when:
-  (1) designing a major new architecture, schema, or hard technical trade-off ("方案拿不准，先别写代码",
-      "not sure on the architecture yet") -> blind read-only planning + max 1-round critique;
-  (2) building a feature that includes substantial backend, API, DB, or UI-free pure logic
-      ("加上会员订阅和账单管理", "add subscription billing") -> automatic FE/BE split + anti-bloat guardrails;
-  (3) conserving Antigravity quota or asking Antigravity to supervise / act as tech lead instead of coding directly
-      ("省点额度，你看着弄", "你当总控/大领导监督，开始吧", "save quota, just supervise and delegate coding") -> Supervisor / Full-Delegation Mode (fresh Codex per milestone, blind planning on complex items, read-only lookahead pipelining, host QA & sign-off);
-  (4) finishing non-trivial multi-file edits before commit/ship ("提交前查查有没有坑",
-      "check for real bugs before commit") -> L0-L3 read-only review (cap 2); or
-  (5) creating real raster page artwork/illustrations ("首页还差几张配图", "need hero illustrations")
-      -> batched Codex `imagegen` (fallback cleanly if unavailable or user prefers native).
+  Pair Google Antigravity (Gemini) with local OpenAI Codex CLI (`codex exec`) without mentioning
+  "Codex" or injecting global rules; complements refactoring/UX skills. Trigger on:
+  (1) major architecture/schema ("方案拿不准，先别写代码", "not sure on architecture")
+      -> blind read-only planning + max 1 critique;
+  (2) backend, API, DB, or UI-free logic ("加上会员订阅", "add billing")
+      -> FE/BE split + anti-bloat guardrails;
+  (3) saving quota or supervising as tech lead instead of coding
+      ("省点额度，你看着弄", "你当总控/大领导监督", "save quota, just supervise")
+      -> Supervisor Mode (delegate all coding to fresh Codex per milestone);
+  (4) non-trivial edits before commit ("提交前查查有没有坑", "check bugs before commit")
+      -> L0-L3 read-only review (cap 2); or
+  (5) page illustrations ("首页还差几张配图", "need hero illustrations")
+      -> batched Codex `imagegen` with fallback.
 ---
 
 # Codex Worker (Antigravity × Codex CLI)
@@ -34,13 +34,13 @@ Coordinate **Antigravity (Gemini)** and **OpenAI Codex CLI** with explicit role 
 | **Independent Reviewer** | **Codex (L0–L3 tiered, `read-only`)** | Tiered code audit & pre-commit sign-off in a fresh read-only session ([review.md](./references/review.md)); never modifies files during review |
 | **Unified Raster Asset Engine** | **Codex (`imagegen`)** | Batched raster image generation and editing under Antigravity's visual brief when using this workflow's image pipeline ([imagegen.md](./references/imagegen.md)) |
 
-> **Opt-in Supervisor / Full-Delegation Mode (Quota-Saving Orchestrator)**: When the user asks Antigravity to conserve quota, act purely as tech lead / supervisor, or delegate all code writing to Codex (especially across ordered multi-milestone roadmaps like `1A → 2 → 1B`), switch cleanly from the default FE/BE split to **Supervisor Mode** ([backend.md §4](./references/backend.md#4-supervisor-mode-quota-saving-full-delegation)): Antigravity writes zero production code by default, locks contracts (preserving blind read-only planning on complex milestones), dispatches each milestone to a **fresh Codex session**, scouts Milestone N+1 **read-only** while Codex builds Milestone N, audits every diff, runs real host tests and visual UI inspection, and closes with a fresh read-only sign-off (`0 P0/P1`).
+> **Opt-in Supervisor / Full-Delegation Mode (Quota-Saving Orchestrator)**: When the user asks Antigravity to conserve quota, act purely as tech lead / supervisor, or delegate all code writing to Codex (especially across ordered multi-milestone roadmaps like `1A → 2 → 1B`), switch cleanly from the default FE/BE split to **Supervisor Mode** ([backend.md §4](./references/backend.md#4-supervisor-mode-quota-saving-full-delegation)): Antigravity writes zero production code by default, locks contracts (preserving blind read-only planning on complex milestones), dispatches each milestone to a **fresh Codex session**, scouts Milestone N+1 **read-only** while Codex builds Milestone N, audits every diff, runs real host tests and visual UI inspection, and closes non-L0 changes with a fresh read-only sign-off (`0 P0/P1`; pure docs/copy or isolated CSS tweaks keep the L0 exemption).
 
 ## Core Rules
 
 1. **Always run through [run_codex.sh](./scripts/run_codex.sh).** The wrapper mechanically enforces `--color never`, isolates noisy MCP/hook logs out of Antigravity's context, prints only the clean `-o` final report, extracts `session_id` and `tokens_used` (requiring strict UUID format on `resume`), blocks nested `run_codex.sh` re-entry (`CODEX_WORKER_ACTIVE=1`), and cancels Codex's entire dedicated process group (with bounded `TERM` → `KILL` escalation) before emitting an interrupted recovery snapshot.
 2. **Never blindly accept Codex output.** Always run post-task gatekeeping (`git status --short`, `git diff --stat`, key file/image inspection, real tests/checks) before integrating. For read-only reviews, verify every finding against actual source code first and only edit files when the user has authorized fixing.
-3. **Prevent over-defensiveness and test bloat at the gate.** Include the anti-bloat guardrails from [backend.md](./references/backend.md) in every backend prompt. If Codex still adds redundant internal null-checks or mock-heavy tests, strip them before integrating or run `--mode resume --session <session_id>` to trim.
+3. **Prevent over-defensiveness and test bloat at the gate.** Include the anti-bloat guardrails from [backend.md](./references/backend.md) in every backend prompt. If Codex still adds redundant internal null-checks or mock-heavy tests, strip them before integrating under Standard Split or run `--mode resume --session <session_id>` to trim (in Supervisor Mode, always delegate trimming via `--mode resume` unless the user approves direct edits).
 4. **Isolate concurrent edits (caller-enforced).** `run_codex.sh` prevents nested worker re-entry, while parallel edit isolation is owned by the coordinator: whenever Antigravity and Codex edit the same repository concurrently, pass `--worktree` (exec mode) or enforce strict disjoint file ownership (e.g., frontend vs backend/scripts). For planning or review, stay strictly read-only (`--sandbox read-only` or `--mode review`).
 5. **Respect user quota, plan availability, and spend limits (agent-enforced).** Always pass `--stage <plan|backend|review|trim|imagegen>` so `run_codex.sh` can apply the user's local `~/.local/state/codex-worker/presets.json` (global or per-project model/effort overrides managed in the **Codex Monitor** side pane). Preset resolution is **per field**: omit `--model` when a preset covers `model` for the target project/stage (treating an explicitly configured Frontier model such as `gpt-6.2-astra` as pre-approved), omit `--effort` when a preset covers `effort`, and **briefly mention the active preset source and field(s) in your normal progress update** (e.g. "using your global/project preset `gpt-6.2-astra · max`") so forgotten presets never spend quota silently even if the user no longer opens the side pane. For any field not covered by a preset, pass `--effort` explicitly and confirm the effective model (passing an explicit Workhorse `--model` if `~/.codex/config.toml` defaults to Frontier). **Never auto-invoke an unpreset high-cost Frontier L3 model without explicit user approval or explicit user request.** Batch raster image requests into a single run.
 6. **Auto-run fresh Codex read-only sign-off before proposing commit/push.** For any change touching logic, scripts, parsers, state machines, or contracts (anything beyond L0 pure docs/copy or isolated CSS tweaks), once edits pass local verification, **automatically run a fresh read-only Codex sign-off session on the final working tree and confirm `0 P0/P1` blockers before reporting ready and proposing `git commit` or `git push`** (never self-review inside the same implementation `session_id`). Keep rigor high without infinite nitpicking: Round 1 audits the full diff under a strict realism bar (stacked-precondition corner cases stay non-blocking `P2`); Round 2 runs as a fresh convergence re-check focused on closing Round 1 blockers and catching new regressions (hard cap: 2 rounds).
@@ -51,8 +51,8 @@ Load only the reference file needed for the active task:
 
 - **Blind independent planning (major architecture / schema / refactor)**: Read [plan.md](./references/plan.md). Pass ONLY the user's verbatim goal + repo pointers (zero Antigravity draft), run read-only in parallel, run at most **1 cross-critique round** only on material structural divergence, then verify assumptions and merge into one clear proposal.
 - **Backend, scripts, pure logic, or logic-level review fixes**: Read [backend.md](./references/backend.md). Prefer delegating logic/script/state-machine work and confirmed logic fixes to Codex (keep only pure visual/CSS/copy or trivial 1–5 line edits in Antigravity); lock the contract, dispatch with anti-bloat + test-budget guardrails, then audit `git diff`.
-- **Supervisor / Full-Delegation Mode (quota-saving orchestrator)**: Read [backend.md §4](./references/backend.md#4-supervisor-mode-quota-saving-full-delegation) (plus [plan.md](./references/plan.md) for complex milestones and [review.md](./references/review.md) for closeout). Antigravity stays strictly in architect/gatekeeper mode (no production code edits), pipelines read-only lookahead scouting for Milestone N+1 while a fresh Codex session builds Milestone N, verifies every milestone on the host (including visual UI checks), and requires a fresh read-only sign-off at the end.
-- **Independent code review & pre-commit sign-off**: Read [review.md](./references/review.md). Follow the L0–L3 tier matrix, verify every finding in source, delegate logic fixes to Codex when authorized, and require a **fresh read-only sign-off (`0 P0/P1`)** on the final diff before proposing commit/push (with a hard **2-round circuit breaker**).
+- **Supervisor / Full-Delegation Mode (quota-saving orchestrator)**: Read [backend.md §4](./references/backend.md#4-supervisor-mode-quota-saving-full-delegation) (plus [plan.md](./references/plan.md) for complex milestones and [review.md](./references/review.md) for closeout). Antigravity stays strictly in architect/gatekeeper mode (no production code edits), pipelines read-only lookahead scouting for Milestone N+1 while a fresh Codex session builds Milestone N, verifies every milestone on the host (including visual UI checks), and requires a fresh read-only sign-off on non-L0 changes at the end (keeping the L0 exemption for pure docs/copy or isolated CSS tweaks).
+- **Independent code review & pre-commit sign-off**: Read [review.md](./references/review.md). Follow the L0–L3 tier matrix, verify every finding in source, delegate logic fixes to Codex when authorized, and require a **fresh read-only sign-off (`0 P0/P1`)** on the final non-L0 diff before proposing commit/push (with a hard **2-round circuit breaker**).
 - **Unified raster image generation / editing**: Read [imagegen.md](./references/imagegen.md). Antigravity owns art direction, aspect ratio, and layout negative space while automatically routing single or batched raster assets through Codex (`imagegen`). Respect explicit requests to use Antigravity's native generator, and fall back gracefully if `codex` or `imagegen` is unavailable on the user's account.
 
 ## Model & Reasoning Effort Policy (`--model`, `--effort`)
