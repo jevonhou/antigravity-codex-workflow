@@ -150,6 +150,12 @@ Standard skill calls pass `--effort` explicitly (when omitted, Codex inherits CL
 | **Deep / Blind Plan / L2** | Workhorse (e.g. `gpt-6.2-sol`) | `xhigh` / `max` | Blind architecture planning & 1-round critique (`xhigh` default; `max` for irreversible migrations/auth/sync), concurrency, cross-module closeout (`xhigh`), high-risk auth/billing/release scripts (`max`) |
 | **Final Gate / L3** | Frontier (e.g. `gpt-6.2-astra`) | `max` | High-stakes release audit or unsolved RCA — **explicit user approval required (or pre-approved via explicit Monitor preset), never auto-triggered** |
 
+> **Pairing with Antigravity's native `Orchestrator` mode**: This workflow complements Antigravity's built-in **Orchestrator** (top-tier Orchestrator model + fast/cheap Executor model) with zero conflict:
+> - **Orchestrator model** (`high` is usually plenty when paired with Codex) owns planning, contracts, diff review, and visual UI judgment.
+> - **Executor model** handles fast codebase searches, builds, host tests, and running `run_codex.sh` (plus UI/CSS edits under Standard Split).
+> - **Local Codex CLI** provides a true cross-vendor second brain for blind planning, heavy backend/logic (or all coding milestones under **Supervisor Mode**), and independent pre-commit sign-off on non-L0 changes — drawing from your separate Codex quota pool to take pressure off your top-tier Antigravity quota.
+> - Want **Supervisor Mode** on by default for a repository without repeating yourself? Add one line (e.g., *"Default to `codex-worker` Supervisor Mode"*) to that project's `AGENTS.md` or your personal rules.
+
 ---
 
 ## Standalone Wrapper CLI Usage

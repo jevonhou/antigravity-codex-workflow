@@ -150,6 +150,12 @@ mkdir -p "$(dirname "$TARGET")" && cp -R skills/codex-worker "$TARGET"
 | **双盲规划 / 深度开发 / L2** | 主力档（如 `gpt-6.2-sol`） | `xhigh` / `max` | 双盲架构规划与 1 轮互批（默认 `xhigh`，不可逆核心迁移/鉴权/同步升 `max`）、并发难题、跨模块收口（`xhigh`）、鉴权/资金/发版脚本高风险审查（`max`） |
 | **终审门禁 / L3 审查** | 旗舰档（如 `gpt-6.2-astra`） | `max` | 关键发版终审或 L2 没挖出来的疑难 Bug——**必须先征得你同意（或已在 Monitor 预设里显式配好），绝不自动调用** |
 
+> **配合 Antigravity 原生 `Orchestrator` 模式使用**：本工作流与 Antigravity 内置的 **Orchestrator**（旗舰主控模型 + 轻量执行模型）天然互补、零冲突：
+> - **主控模型（Orchestrator）**（接上 Codex 后日常开 `high` 档通常已绰绰有余）专职产品理解、架构与契约锁定、审 Diff 和实屏视觉把关。
+> - **执行模型（Executor）**承担快速搜代码、跑构建/宿主测试与调用 `run_codex.sh`（默认分工下也负责轻量前端/UI 改动）。
+> - **本地 Codex CLI** 提供真正的跨厂商独立第二大脑，负责双盲规划、重后端/纯逻辑（或在 **Supervisor Mode** 下承担全部里程碑编码）以及非 L0 改动的提交前干净只读终审——走你独立的 Codex 额度池，分担 Antigravity 旗舰额度消耗。
+> - 如果想在某个项目**长期默认开启 Supervisor Mode** 而不想每次对话重说，在该项目 `AGENTS.md` 或个人规则里加一行（例如“默认启用 `codex-worker` Supervisor Mode”）即可。
+
 ---
 
 ## 封装脚本独立用法
