@@ -154,6 +154,7 @@ Standard skill calls pass `--effort` explicitly (when omitted, Codex inherits CL
 > - **Orchestrator model** (`high` is usually plenty when paired with Codex) owns planning, contracts, diff review, and visual UI judgment.
 > - **Executor model** handles fast codebase searches, builds, host tests, and running `run_codex.sh` (plus UI/CSS edits under Standard Split).
 > - **Local Codex CLI** provides a true cross-vendor second brain for blind planning, heavy backend/logic (or all coding milestones under **Supervisor Mode**), and independent pre-commit sign-off on non-L0 changes — drawing from your separate Codex quota pool to take pressure off your top-tier Antigravity quota.
+> - **Keep context lean to protect quota**: Once Codex is running in the background (and any read-only lookahead is done), let Antigravity wait passively for completion instead of polling status in chat (watch live progress at **zero token cost** in optional **Codex Monitor**, or rely on the host's completion notification in skill-only installs), and `/compact` or start a fresh thread between major milestones so 200K+ contexts don't multiply every turn.
 > - Want **Supervisor Mode** on by default for a repository without repeating yourself? Add one line (e.g., *"Default to `codex-worker` Supervisor Mode"*) to that project's `AGENTS.md` or your personal rules.
 
 ---
