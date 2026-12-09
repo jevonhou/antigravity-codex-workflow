@@ -61,7 +61,7 @@
 - **直接提产品需求**：*“帮我加上会员订阅和账单管理。”*
   *(不用你提“前后端”：Antigravity 自动定契约、包揽界面与视觉，把后端、脚本、纯逻辑与逻辑类返修带着防过度防御护栏交给 Codex 精准实施。)*
 - **省 Antigravity 额度 / 总控推进多里程碑**：*“今天省点额度，你当总控监督，按顺序推进就行。”*
-  *(不用提 Codex：自动切入 **总控全托管模式（Supervisor Mode）**——Antigravity 原则上不写业务代码，复杂项先走双盲定契约，Codex 后台跑里程碑 N 时同步只读摸底 N+1 形成零冲突流水线，每单交回逐一审 Diff、跑宿主实测与视觉实看验收，非 L0 改动最后干净只读终审放行。)*
+  *(不用提 Codex：自动切入 **总控全托管模式（Supervisor Mode）**——Antigravity 原则上不写业务代码，复杂项先走双盲定契约，Codex 后台跑里程碑 N 时同步只读摸底 N+1 形成零冲突流水线，每单交回逐一审 Diff、跑宿主实测与视觉实看验收，并按 `review.md` 两档节奏执行干净只读终审——核心/跨层里程碑签核后再写 N+1，最终绑定精确待提交/待推送快照放行。)*
 - **改完一大片怕有坑**：*“刚改完一大片代码，提交前帮我仔细查查有没有坑。”*
   *(按改动风险自动挑 L0–L3 强度、锁死只读审查，逐条对照源码验真，最多 2 轮熔断不套娃。)*
 - **页面缺配图**：*“首页还差几张配图，帮我一起画出来放上去。”*
@@ -132,7 +132,7 @@ mkdir -p "$(dirname "$TARGET")" && cp -R skills/codex-worker "$TARGET"
 | **02** | **双盲独立规划 + 至多 1 轮互批** | 只把你的原始需求和代码路径给 Codex（绝不给它看 Antigravity 草稿），避免客气附和；两边大方向真打架时才互挑 1 轮刺，绝不吵个没完。 | [`plan.md`](./skills/codex-worker/references/plan.md) |
 | **03** | **优势分工 + 可选总控全托管模式** | 默认由 Antigravity 管方案、契约、界面视觉与验收，Codex 专攻后端、脚本、纯逻辑与逻辑类返修；如需省 Antigravity 额度，也可按需切入 **Supervisor Mode**，由 Antigravity 专职总控并用只读前瞻流水线把全部代码按里程碑派给新开的 Codex 会话实现。 | [`backend.md`](./skills/codex-worker/references/backend.md) |
 | **04** | **防过度防御 + 测试预算** | 约束 Codex 只在外层入口做参数校验，内部代码直来直去、不乱加无用抽象和水测试；交付必查 `git diff --stat`，臃肿就直接裁剪或续跑返修。 | [`backend.md`](./skills/codex-worker/references/backend.md) |
-| **05** | **L0–L3 审查 + 提交前独立终审门禁** | 纯文案/样式跳过审查（L0 豁免），非 L0 代码改动按风险分级只读审查；修完后须由**新开只读会话**确认最终非 L0 Diff 达 `0 P0/P1` 放行后再提请用户提交/推送（硬上限 2 轮）。 | [`review.md`](./skills/codex-worker/references/review.md) |
+| **05** | **L0–L3 审查 + 两档终审门禁** | 按 `review.md` §1 分级表定义执行 L0 豁免；多轮纯 UI/局部展示交互快改快回、收口前一次总审，其余非 L0 改动（含前端业务规则/领域状态、后端/契约/并发/脚本及独立单轮改动）当场必审；所有非 L0 改动提请提交/推送前须由**新开只读会话**对精确待提交快照或待推送范围确认达 `0 P0/P1` 放行（硬上限 2 轮）。 | [`review.md`](./skills/codex-worker/references/review.md) |
 | **06** | **统一批量出图（`imagegen`）** | 需要走 Codex 画图时，由 Antigravity 把关审美、比例和排版留白，多张图打包一次生成直落目标目录，看图验过再上页面。 | [`imagegen.md`](./skills/codex-worker/references/imagegen.md) |
 
 ---
