@@ -118,7 +118,7 @@ fi
 mkdir -p "$(dirname "$TARGET")" && cp -R skills/codex-worker "$TARGET"
 ```
 
-Once installed as a plugin, open **Codex Monitor** anytime from Antigravity's left sidebar (full-page) or the right side-pane `+` menu (100% compliant SEP-1865 MCP App — no CDP injection, no client restarts, and never reads Google/Codex account credentials or Keychain items). You can view live runs grouped by conversation/project, stop active runs safely with confirmation, switch EN/ZH UI locale, and configure global or per-project model & effort presets per stage (`plan` / `backend` / `review` / `trim` / `imagegen`). Set `CODEX_WORKER_STATE_DIR=off` if you prefer to disable local run-state files.
+Once installed as a plugin, open **Codex Monitor** anytime from Antigravity's left sidebar (full-page) or the right side-pane `+` menu (100% compliant SEP-1865 MCP App — no CDP injection, no client restarts, and never reads Google/Codex account credentials or Keychain items). You can view live runs grouped by conversation/project, **one-click swap collaboration roles** (`standard ↔ swapped`, `supervisor ↔ codex-lead`, globally or per project), stop active runs safely with confirmation, switch EN/ZH UI locale, and configure global or per-project model & effort presets per stage (`plan` / `frontend` / `backend` / `review` / `trim` / `imagegen`). Set `CODEX_WORKER_STATE_DIR=off` if you prefer to disable local run-state files.
 
 </details>
 
@@ -130,7 +130,7 @@ Once installed as a plugin, open **Codex Monitor** anytime from Antigravity's le
 | :-: | :--- | :--- | :--- |
 | **01** | **Zero-Noise Wrapper (`run_codex.sh`)** | Mechanically strips MCP/hook spam, prints only `-o` output, validates strict UUID on `resume`, blocks nested re-entry (`CODEX_WORKER_ACTIVE=1`), supports `--worktree`, and terminates the entire child process group (`TERM` → bounded `KILL`) before snapshotting dirty files. | [`run_codex.sh`](./skills/codex-worker/scripts/run_codex.sh) |
 | **02** | **Blind Planning + Max 1-Round Critique** | Sends **only** your raw goal + repo pointers (never Antigravity's draft) so Codex challenges assumptions instead of agreeing. Runs at most 1 critique round only on real structural disagreement. | [`plan.md`](./skills/codex-worker/references/plan.md) |
-| **03** | **Role Split + Opt-in Supervisor Mode** | Default split lets Antigravity own plans, contracts, UI/visuals, and QA while Codex handles backend, scripts, pure logic, and logic-level fixes — or opt into **Supervisor Mode** to conserve Antigravity quota by delegating all coding milestones to fresh Codex sessions with read-only lookahead pipelining. | [`backend.md`](./skills/codex-worker/references/backend.md) |
+| **03** | **One-Click Switchable Roles (`roles.md`)** | Switch roles anytime via Codex Monitor (`⇄`) or `run_codex.sh --swap-role` across 4 symmetric profiles: `standard` (AGY FE × Codex BE), `swapped` (Codex FE/UI × AGY BE), `supervisor` (Codex full-stack × AGY QA), and `codex-lead` (AGY full-stack × Codex architect/review) — stored independently in `roles.v1.tsv` (pure Bash 3.2 + Node). | [`roles.md`](./skills/codex-worker/references/roles.md) |
 | **04** | **Anti-Over-Defense & Test Budget** | Enforces single-boundary validation, zero speculative abstractions, and proportional high-signal tests (`smoke-only` vs `high-signal`), backed by mandatory `git diff --stat` checks and `resume` trim passes. | [`backend.md`](./skills/codex-worker/references/backend.md) |
 | **05** | **L0–L3 Review + Two-Speed Sign-Off** | Applies the `review.md` §1 L0 skip matrix, keeps multi-turn local UI/presentation polish fast with one consolidated closeout review while immediately gating all other non-L0 edits (frontend business/domain logic, backend/contracts/concurrency/scripts, standalone turns), scales effort to risk (`L1 high`, `L2 xhigh/max`, approval-gated `L3`), and binds a fresh read-only `0 P0/P1` sign-off to the exact commit snapshot or push range (hard-capped at 2 rounds). | [`review.md`](./skills/codex-worker/references/review.md) |
 | **06** | **Unified Batched `imagegen`** | Keeps visual direction, aspect ratios, and text negative space in Antigravity while batching raster creation through Codex `imagegen` and inspecting every asset before using it in code. | [`imagegen.md`](./skills/codex-worker/references/imagegen.md) |
@@ -164,6 +164,11 @@ Standard skill calls pass `--effort` explicitly (when omitted, Codex inherits CL
 You can also invoke `run_codex.sh` directly from your terminal or scripts (omit `--model` to inherit `$CODEX_WORKER_MODEL` or `~/.codex/config.toml`; pass `--model <name>` only when intentionally overriding for a model enabled on your account):
 
 ```bash
+# Check or one-click swap collaboration roles (pure Bash, never launches codex)
+skills/codex-worker/scripts/run_codex.sh --get-role --cwd /path/to/repo
+skills/codex-worker/scripts/run_codex.sh --swap-role
+skills/codex-worker/scripts/run_codex.sh --set-role swapped --scope project --cwd /path/to/repo
+
 # Blind read-only architectural pass (default xhigh; escalate to max for irreversible core migrations/auth/sync)
 skills/codex-worker/scripts/run_codex.sh \
   --mode exec \
@@ -237,6 +242,7 @@ antigravity-codex-workflow/
 │   └── codex-worker/
 │       ├── SKILL.md
 │       ├── references/
+│       │   ├── roles.md
 │       │   ├── plan.md
 │       │   ├── backend.md
 │       │   ├── review.md

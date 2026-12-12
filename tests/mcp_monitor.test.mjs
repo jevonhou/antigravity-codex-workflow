@@ -3,16 +3,23 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 import { parseCodexLog, readBoundedFile, stripShellWrapper } from '../mcp/log-parser.mjs';
 import {
   clearFinishedRuns,
   getPresetsSnapshot,
+  getRoleSnapshot,
   getRunDetail,
   isWrapperInvocationCommand,
   listRuns,
+  readRoles,
+  resolveStateDir,
+  setRoleOnDisk,
+  swapRoleOnDisk,
+  clearProjectRoleOnDisk,
+  swapRoleProfile,
   resetGlobalPresetsOnDisk,
   stopRun,
   upsertProjectPresetOnDisk,
@@ -253,7 +260,7 @@ test('MCP server exposes SEP-1865 app metadata, app-only tools, and bundled HTML
   ]);
 
   const appOnlyTools = tools.filter((t) => t.name !== 'open_codex_monitor');
-  assert.equal(appOnlyTools.length, 7);
+  assert.equal(appOnlyTools.length, 9);
   for (const t of appOnlyTools) {
     assert.deepEqual(t._meta.ui.visibility, ['app']);
   }
@@ -383,6 +390,278 @@ test('MCP server stdio process handles both NDJSON and Content-Length framing', 
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+function roleFixture(t) {
+  const root = fs.realpathSync(makeTempDir());
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const runs = path.join(root, 'runs');
+  const env = { CODEX_WORKER_STATE_DIR: runs };
+  const call = (name, args = {}) => handleRequest({
+    id: 1, method: 'tools/call', params: { name, arguments: args },
+  }, env).result;
+  return { root, runs, env, call, set: (args) => call('codex_monitor_set_role', args) };
+}
+
+test('role TSV supports symmetric swaps, nested projects, worktree fallback and clear', (t) => {
+  const { root, runs, env, call, set } = roleFixture(t);
+  const repo = path.join(root, '项目 A');
+  const worktree = path.join(root, 'linked');
+  execFileSync('git', ['init', '-q', repo]);
+  const git = (...args) => execFileSync('git', ['-C', repo, ...args]);
+  git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-q', '--no-gpg-sign', '--allow-empty', '-m', 'base');
+  git('worktree', 'add', '-q', '--detach', worktree);
+  fs.mkdirSync(path.join(worktree, 'src'));
+  const get = (cwd) => call('codex_monitor_get_role', { cwd }).structuredContent.effective;
+  assert.equal(get(repo).source, 'default');
+  assert.deepEqual(['standard', 'swapped', 'supervisor', 'codex-lead'].map(swapRoleProfile),
+    ['swapped', 'standard', 'codex-lead', 'supervisor']);
+  const saved = set({ scope: 'global', profile: 'supervisor', expectedRevision: 0 }).structuredContent;
+  assert.equal(saved.conflict, false);
+  assert.equal(saved.changed, true);
+  const project = { scope: 'project', projectPath: repo + '/src/..' };
+  set({ ...project, swap: true, expectedRevision: 1 });
+  assert.equal(fs.readFileSync(path.join(root, 'roles.v1.tsv'), 'utf8'),
+    `version\t1\nrevision\t2\nglobal\tsupervisor\nproject\t${repo}\tcodex-lead\n`);
+  assert.deepEqual(get(worktree + '/src'), { profile: 'codex-lead', source: 'project:' + repo, projectPath: repo });
+  set({ scope: 'project', projectPath: repo + '/src/', profile: 'swapped' });
+  assert.equal(get(repo + '/src/lib').profile, 'swapped');
+  assert.equal(get(repo + '/src2').profile, 'codex-lead');
+  assert.equal(get(repo + '-2').source, 'global');
+  assert.equal(getRoleSnapshot(runs, { cwd: repo }, { ...env, CODEX_WORKER_ROLE: 'standard' }).effective.source, 'env');
+  fs.mkdirSync(runs);
+  for (const [runId, cwd] of [['child', repo + '/src/lib'], ['linked', worktree + '/src'], ['other', root]]) {
+    fs.writeFileSync(path.join(runs, runId + '.json'), JSON.stringify({ runId, cwd }));
+  }
+  env.CODEX_WORKER_ROLE = ' \tstandard\n';
+  const snap = getRoleSnapshot(runs, {}, env);
+  assert.deepEqual(snap, call('codex_monitor_list_runs').structuredContent.role);
+  assert.equal(snap.status, 'ok');
+  assert.equal(snap.errorMessage, '');
+  assert.equal(snap.globalSwapTarget, 'codex-lead');
+  assert.equal(snap.envOverride, 'standard');
+  assert.deepEqual(snap.effective, { profile: 'standard', source: 'env', projectPath: '' });
+  const known = Object.fromEntries(snap.knownProjects.map(p => [p.path, p]));
+  assert.deepEqual(known[worktree + '/src'], {
+    path: worktree + '/src', label: 'src', role: '',
+    persistedProfile: 'codex-lead', persistedSource: 'project:' + repo, swapTarget: 'supervisor',
+    effectiveProfile: 'standard', effectiveSource: 'env',
+  });
+  assert.equal(known[repo + '/src/lib'].persistedSource, 'project:' + repo + '/src');
+  assert.equal(known[repo + '/src/lib'].swapTarget, 'standard');
+  assert.equal(known[root].persistedSource, 'global');
+  assert.equal(known[root].persistedProfile, 'supervisor');
+  env.CODEX_WORKER_ROLE = '  ';
+  const inherited = listRuns(runs, { cwd: worktree }, env).role;
+  assert.deepEqual(inherited.effective, get(worktree));
+  assert.deepEqual(call('codex_monitor_list_runs', { cwd: worktree }).structuredContent.role, inherited);
+  assert.equal(inherited.knownProjects.find(p => p.path === worktree + '/src').effectiveSource, 'project:' + repo);
+  assert.equal(set({ ...project, clearProject: true }).structuredContent.role.effective.profile, 'supervisor');
+  assert.deepEqual(readRoles(runs, env).projects, { [repo + '/src']: 'swapped' });
+
+  // Clearing a nested child override under CODEX_WORKER_ROLE still reports inherited parent in targetPersisted
+  // while keeping global fields untouched.
+  set({ scope: 'global', profile: 'standard' });
+  set({ scope: 'project', projectPath: repo, profile: 'supervisor' });
+  set({ scope: 'project', projectPath: repo + '/src', profile: 'swapped' });
+  env.CODEX_WORKER_ROLE = 'codex-lead';
+  const clearedNested = set({ scope: 'project', projectPath: repo + '/src', clearProject: true }).structuredContent.role;
+  assert.equal(clearedNested.global, 'standard');
+  assert.equal(clearedNested.globalSource, 'global');
+  assert.equal(clearedNested.globalSwapTarget, 'swapped');
+  assert.equal(clearedNested.effective.profile, 'codex-lead');
+  assert.equal(clearedNested.targetPersisted.profile, 'supervisor');
+  assert.equal(clearedNested.targetPersisted.source, 'project:' + repo);
+});
+
+test('stale role panels and invalid operations leave the override file untouched', (t) => {
+  const { root, env, set } = roleFixture(t);
+  const file = env.CODEX_WORKER_ROLES_FILE = path.join(root, 'custom.tsv');
+  fs.mkdirSync(file + '.lock');
+  const abandoned = path.join(file + '.lock', 'pid-99999999');
+  fs.writeFileSync(abandoned, '');
+  fs.utimesSync(abandoned, 1, 1);
+  fs.utimesSync(file + '.lock', 1, 1);
+  const rename = fs.renameSync;
+  let published = false;
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    if (to === file + '.lock') {
+      assert.deepEqual(fs.readdirSync(from), [`pid-${process.pid}`]);
+      published = true;
+    }
+    return rename(from, to);
+  });
+  const fresh = set({ scope: 'global', swap: true }).structuredContent.role;
+  assert.equal(published, true);
+  assert.equal(fresh.rolesFile, file);
+  const before = fs.readFileSync(file);
+  const stale = set({ scope: 'global', profile: 'standard', expectedRevision: 0 });
+  assert.equal(stale.isError, true);
+  assert.deepEqual(stale.structuredContent, { conflict: true, currentRevision: 1, role: fresh });
+  for (const args of [
+    {}, { clearProject: true }, { swap: false }, { swap: true, profile: 'standard' },
+    { swap: true, projectPath: root }, { swap: true, expectedRevision: -1 }, { profile: 'unknown' },
+    ...[undefined, 'relative', '/bad\tkey', '/bad\n'].map(projectPath => ({ scope: 'project', projectPath, swap: true })),
+  ]) assert.equal(set({ scope: 'global', ...args }).isError, true);
+  assert.deepEqual(fs.readFileSync(file), before);
+  assert.deepEqual(fs.readdirSync(root), ['custom.tsv']);
+});
+
+test('disabling roles or state blocks writes and leaves env/default available', (t) => {
+  const { root, runs, env, set } = roleFixture(t);
+  for (const flag of [' Off ', 'NONE', '0', path.join(root, 'disabled', 'roles.tsv')]) {
+    env.CODEX_WORKER_ROLES_FILE = flag;
+    if (path.isAbsolute(flag)) env.CODEX_WORKER_STATE_DIR = ' off ';
+    assert.equal(getRoleSnapshot(runs, {}, env).effective.source, 'default');
+    const snap = getRoleSnapshot(runs, {}, { ...env, CODEX_WORKER_ROLE: 'supervisor' });
+    assert.equal(snap.rolesFile, '');
+    assert.equal(snap.status, 'disabled');
+    assert.equal(snap.errorMessage, '');
+    assert.equal(snap.envOverride, 'supervisor');
+    assert.equal(listRuns(runs, {}, env).role.status, 'disabled');
+    assert.equal(snap.effective.profile, 'supervisor');
+    assert.match(set({ scope: 'global', swap: true }).content[0].text, /disabled/);
+  }
+  assert.deepEqual(fs.readdirSync(root), []);
+});
+
+test('invalid role env prevents all writes and corrupt storage does not hide runs', (t) => {
+  const { root, runs, env, call, set } = roleFixture(t);
+  env.CODEX_WORKER_ROLES_FILE = ` ${root}/custom/roles.tsv `;
+  env.CODEX_WORKER_ROLE = ' unknown ';
+  const options = { scope: 'project', projectPath: root, profile: 'standard' };
+  for (const mutate of [setRoleOnDisk, swapRoleOnDisk, clearProjectRoleOnDisk]) {
+    assert.throws(() => mutate(runs, options, env), /Invalid role profile/);
+  }
+  assert.equal(set(options).isError, true);
+  assert.deepEqual(fs.readdirSync(root), []);
+  fs.mkdirSync(runs);
+  fs.writeFileSync(path.join(runs, 'done.json'), JSON.stringify({ version: 1, runId: 'done', status: 'ok' }));
+  function checkError(pattern) {
+    const { role, runs: listed } = call('codex_monitor_list_runs').structuredContent;
+    assert.equal(listed[0].runId, 'done');
+    assert.equal(role.status, 'error');
+    assert.match(role.errorMessage, pattern);
+    assert.deepEqual(role, getRoleSnapshot(runs, {}, env));
+    const stopped = call('codex_monitor_stop_run', { runId: 'done' }).structuredContent;
+    assert.equal(stopped.reason, 'not_running');
+    assert.deepEqual(stopped.snapshot.role, role);
+  }
+  checkError(/Invalid role profile/);
+  env.CODEX_WORKER_ROLE = ' swapped ';
+  const file = set(options).structuredContent.role.rolesFile;
+  assert.equal(file, path.join(root, 'custom/roles.tsv'));
+  const before = fs.readFileSync(file);
+  env.CODEX_WORKER_ROLE = 'bad';
+  assert.equal(set({ scope: 'global', swap: true }).isError, true);
+  assert.deepEqual(fs.readFileSync(file), before);
+  env.CODEX_WORKER_ROLE = 'swapped';
+  for (const bad of ['broken', ...['\0', '\x01', '\x1f', '\x7f'].map(byte =>
+    `version\t1\nrevision\t1\nglobal\tstandard\nproject\t/bad${byte}dir\tswapped\n`)]) {
+    fs.writeFileSync(file, bad);
+    checkError(/Invalid|control characters/);
+    assert.equal(set(options).isError, true);
+    assert.equal(fs.readFileSync(file, 'utf8'), bad);
+  }
+});
+
+const wrapperPath = path.join(REPO_ROOT, 'skills/codex-worker/scripts/run_codex.sh');
+function roleCliEnv(env) {
+  return { PATH: process.env.PATH, CODEX_WORKER_ACTIVE: '0', ...env };
+}
+
+test('Bash and Node role writers contend on one nonempty lock without losing revisions', async (t) => {
+  const { root, runs, env } = roleFixture(t);
+  const lock = path.join(root, 'roles.v1.tsv.lock');
+  const marker = `pid-${process.pid}`;
+  fs.mkdirSync(lock);
+  fs.writeFileSync(path.join(lock, marker), '');
+  fs.utimesSync(path.join(lock, marker), 1, 1);
+  fs.utimesSync(lock, 1, 1);
+  const workers = Array.from({ length: 4 }, () =>
+    spawn('/bin/bash', [wrapperPath, '--swap-role'], { env: roleCliEnv(env) }));
+  const finished = Promise.all(workers.map(child => new Promise(resolve => child.once('close', resolve))));
+  // All Bash contenders must stage their marker outside the occupied directory.
+  const stagedOwner = child => fs.readdirSync(root).some(name =>
+    name.startsWith(`${path.basename(lock)}.${child.pid}.`) &&
+    fs.existsSync(path.join(root, name, path.basename(lock), `pid-${child.pid}`)));
+  for (let i = 0; i < 100 && !workers.every(stagedOwner); i++) {
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  assert.ok(workers.every(stagedOwner));
+  assert.deepEqual(fs.readdirSync(lock), [marker]);
+  fs.unlinkSync(path.join(lock, marker));
+  // Release leaves an empty directory until a waiter atomically replaces it.
+  for (let i = 0; i < 5; i++) swapRoleOnDisk(runs, { scope: 'global' }, env);
+  assert.deepEqual(await finished, [0, 0, 0, 0]);
+  assert.deepEqual(readRoles(runs, env), { version: 1, revision: 9, global: 'swapped', projects: {} });
+  assert.deepEqual(fs.readdirSync(root), ['roles.v1.tsv']);
+});
+
+test('Node and Bash share physical keys, state siblings and missing suffixes across aliases', (t) => {
+  const { root, env, call, set } = roleFixture(t);
+  const real = path.join(root, 'real\u200d项目');
+  const alias = path.join(root, 'alias');
+  fs.mkdirSync(real);
+  fs.symlinkSync(real, alias);
+  env.CODEX_WORKER_STATE_DIR = ` ${alias}/runs/. `;
+  const runs = resolveStateDir(env);
+  assert.equal(runs, real + '/runs');
+  assert.throws(() => resolveStateDir({ CODEX_WORKER_STATE_DIR: real + '/bad\x7fdir' }), /control characters/);
+  const file = path.join(real, 'roles.v1.tsv');
+  const cli = (...args) => execFileSync('/bin/bash', [wrapperPath, ...args], { env: roleCliEnv(env), encoding: 'utf8' });
+  const get = (cwd) => call('codex_monitor_get_role', { cwd }).structuredContent;
+  const header = 'version\t1\nrevision\t3\nglobal\tstandard\n';
+  fs.writeFileSync(file, header + `project\t${real}\tswapped\nproject\t${alias}\tsupervisor\n`);
+  assert.deepEqual(get(real).projects, { [real]: 'supervisor' });
+  assert.match(cli('--get-role', '--cwd', alias), /profile: supervisor/);
+  set({ scope: 'project', projectPath: alias, swap: true });
+  assert.deepEqual(fs.readFileSync(file, 'utf8').split('\n').slice(3), [`project\t${real}\tcodex-lead`, '']);
+  assert.match(cli('--get-role', '--cwd', real), /profile: codex-lead/);
+  cli('--clear-role', '--cwd', alias);
+  assert.deepEqual(get(real).projects, {});
+  cli('--set-role', 'swapped', '--scope', 'project', '--cwd', alias + '/missing/child');
+  assert.equal(get(real + '/missing/child').effective.profile, 'swapped');
+  assert.equal(get(alias + '/missing/child').effective.projectPath, real + '/missing/child');
+  fs.appendFileSync(file, `project\t${alias}/missing/child\tsupervisor\n`);
+  set({ scope: 'project', projectPath: real + '/missing/child', clearProject: true });
+  assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /project\t/);
+  fs.mkdirSync(runs);
+  fs.writeFileSync(path.join(runs, 'one.json'), JSON.stringify({ runId: 'one', cwd: alias }));
+  fs.writeFileSync(path.join(real, 'presets.json'), JSON.stringify({ projects: { [real]: { label: 'Custom' } } }));
+  const known = get(alias).knownProjects;
+  assert.equal(known.length, 1);
+  assert.equal(known[0].path, real);
+  assert.equal(known[0].label, 'Custom');
+});
+
+test('monitor merges role projects, preserves frozen runs and reads pre-frontend presets', (t) => {
+  const { root, runs, env, call, set } = roleFixture(t);
+  fs.mkdirSync(runs);
+  const run = { runId: 'r1', cwd: '/recent', role: 'swapped', roleSource: 'cli' };
+  fs.writeFileSync(path.join(runs, 'r1.json'), JSON.stringify(run));
+  fs.writeFileSync(path.join(root, 'presets.json'), JSON.stringify({
+    version: 1, global: { backend: { effort: 'high' } }, projects: { '/preset': { label: 'Custom' } },
+  }));
+  set({ scope: 'project', projectPath: '/role', profile: 'supervisor' });
+  const home = call('open_codex_monitor').structuredContent;
+  assert.equal(home.activePresetCount, 1);
+  assert.deepEqual(home.role, listRuns(runs, {}, env).role);
+  assert.equal(home.role.revision, 1);
+  assert.deepEqual(Object.fromEntries(home.role.knownProjects.map(p => [p.path, [p.label, p.role]])), {
+    '/role': ['role', 'supervisor'], '/preset': ['Custom', ''], '/recent': ['recent', ''],
+  });
+  for (const item of [home.runs[0], getRunDetail(runs, 'r1')]) {
+    assert.equal(item.role, run.role);
+    assert.equal(item.roleSource, run.roleSource);
+  }
+  const old = getPresetsSnapshot(runs, env);
+  assert.deepEqual(old.stages, ['plan', 'frontend', 'backend', 'review', 'trim', 'imagegen']);
+  assert.deepEqual(old.presets.global.frontend, { model: '', effort: '' });
+  assert.deepEqual(old.presets.projects['/preset'].stages.frontend, old.presets.global.frontend);
+  call('codex_monitor_save_presets', { patchField: { scope: 'global', stage: 'frontend', field: 'model', value: 'ui-model' } });
+  assert.equal(getPresetsSnapshot(runs, env).presets.global.frontend.model, 'ui-model');
+  assert.equal(listRuns(runs, {}, env).activePresetCount, 2);
 });
 
 test('presets store validates, persists, and discovers recent projects and models', () => {

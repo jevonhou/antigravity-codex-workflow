@@ -118,7 +118,7 @@ fi
 mkdir -p "$(dirname "$TARGET")" && cp -R skills/codex-worker "$TARGET"
 ```
 
-以插件安装后，随时可从 Antigravity 左侧主导航栏（全屏视图）或右侧辅助栏 `+` 菜单点开 **Codex Monitor**，实时查看按对话/项目分组的并发任务状态、模型与推理档位、执行轨迹、改动文件与报告，支持中英切换、弹窗确认一键安全停止运行中任务，以及全局或按项目分环节（`plan` / `backend` / `review` / `trim` / `imagegen`）预设模型与档位（纯官方 SEP-1865 MCP App，零 CDP 注入、零客户端重启、不触碰任何 Google/Codex 账号凭据或系统钥匙串）。如不需要本地状态文件，设置 `CODEX_WORKER_STATE_DIR=off` 即可关闭。
+以插件安装后，随时可从 Antigravity 左侧主导航栏（全屏视图）或右侧辅助栏 `+` 菜单点开 **Codex Monitor**，实时查看按对话/项目分组的并发任务状态、**一键互换协作角色**（全局或分项目在 `standard ↔ swapped`、`supervisor ↔ codex-lead` 四档间秒切）、模型与推理档位、执行轨迹、改动文件与报告，支持中英切换、弹窗确认一键安全停止运行中任务，以及全局或按项目分环节（`plan` / `frontend` / `backend` / `review` / `trim` / `imagegen`）预设模型与档位（纯官方 SEP-1865 MCP App，零 CDP 注入、零客户端重启、不触碰任何 Google/Codex 账号凭据或系统钥匙串）。如不需要本地状态文件，设置 `CODEX_WORKER_STATE_DIR=off` 即可关闭。
 
 </details>
 
@@ -130,7 +130,7 @@ mkdir -p "$(dirname "$TARGET")" && cp -R skills/codex-worker "$TARGET"
 | :-: | :--- | :--- | :--- |
 | **01** | **零噪音封装（`run_codex.sh`）** | 机械屏蔽 MCP/Hook 刷屏日志、只回传 `-o` 干净终稿、`resume` 严格校验 UUID、通过 `CODEX_WORKER_ACTIVE=1` 阻止嵌套套娃、支持 `--worktree` 隔离，并在取消时清理整个子进程组（`TERM` → 有界 `KILL`）后再输出工作树快照。 | [`run_codex.sh`](./skills/codex-worker/scripts/run_codex.sh) |
 | **02** | **双盲独立规划 + 至多 1 轮互批** | 只把你的原始需求和代码路径给 Codex（绝不给它看 Antigravity 草稿），避免客气附和；两边大方向真打架时才互挑 1 轮刺，绝不吵个没完。 | [`plan.md`](./skills/codex-worker/references/plan.md) |
-| **03** | **优势分工 + 可选总控全托管模式** | 默认由 Antigravity 管方案、契约、界面视觉与验收，Codex 专攻后端、脚本、纯逻辑与逻辑类返修；如需省 Antigravity 额度，也可按需切入 **Supervisor Mode**，由 Antigravity 专职总控并用只读前瞻流水线把全部代码按里程碑派给新开的 Codex 会话实现。 | [`backend.md`](./skills/codex-worker/references/backend.md) |
+| **03** | **一键切换协作角色（`roles.md`）** | 随时在 Codex Monitor 侧栏点 `⇄` 或运行 `run_codex.sh --swap-role` 切换四档对称分工：`standard`（AGY 前端 × Codex 后端）、`swapped`（Codex 前端设计 × AGY 后端）、`supervisor`（Codex 全栈 × AGY 总控验收）、`codex-lead`（AGY 全栈 × Codex 架构终审）；状态独立存在 `roles.v1.tsv`（纯 Bash 3.2 与 Node 双端零依赖）。 | [`roles.md`](./skills/codex-worker/references/roles.md) |
 | **04** | **防过度防御 + 测试预算** | 约束 Codex 只在外层入口做参数校验，内部代码直来直去、不乱加无用抽象和水测试；交付必查 `git diff --stat`，臃肿就直接裁剪或续跑返修。 | [`backend.md`](./skills/codex-worker/references/backend.md) |
 | **05** | **L0–L3 审查 + 两档终审门禁** | 按 `review.md` §1 分级表定义执行 L0 豁免；多轮纯 UI/局部展示交互快改快回、收口前一次总审，其余非 L0 改动（含前端业务规则/领域状态、后端/契约/并发/脚本及独立单轮改动）当场必审；所有非 L0 改动提请提交/推送前须由**新开只读会话**对精确待提交快照或待推送范围确认达 `0 P0/P1` 放行（硬上限 2 轮）。 | [`review.md`](./skills/codex-worker/references/review.md) |
 | **06** | **统一批量出图（`imagegen`）** | 需要走 Codex 画图时，由 Antigravity 把关审美、比例和排版留白，多张图打包一次生成直落目标目录，看图验过再上页面。 | [`imagegen.md`](./skills/codex-worker/references/imagegen.md) |
@@ -164,6 +164,11 @@ mkdir -p "$(dirname "$TARGET")" && cp -R skills/codex-worker "$TARGET"
 `run_codex.sh` 也可以直接在终端或自己的脚本里单跑（默认省略 `--model` 继承本地配置；确认账号支持目标型号时再手传 `--model`）：
 
 ```bash
+# 查询或一键互换当前协作角色（纯 Bash 执行，不启动 codex）
+skills/codex-worker/scripts/run_codex.sh --get-role --cwd /path/to/repo
+skills/codex-worker/scripts/run_codex.sh --swap-role
+skills/codex-worker/scripts/run_codex.sh --set-role swapped --scope project --cwd /path/to/repo
+
 # 只读双盲架构规划（默认 xhigh；不可逆核心迁移/鉴权/同步架构升 max）
 skills/codex-worker/scripts/run_codex.sh \
   --mode exec \
@@ -237,6 +242,7 @@ antigravity-codex-workflow/
 │   └── codex-worker/
 │       ├── SKILL.md
 │       ├── references/
+│       │   ├── roles.md
 │       │   ├── plan.md
 │       │   ├── backend.md
 │       │   ├── review.md

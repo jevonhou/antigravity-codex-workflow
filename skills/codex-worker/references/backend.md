@@ -1,20 +1,20 @@
-# Backend & Pure-Logic Delegation Guide
+# Implementation Delegation Guide (Role-Aware)
 
-Antigravity owns the overall architecture, API/data contract, and all frontend/UI/visual/copy code.
-Codex owns independent backend implementation and extracted UI-free pure logic modules within that contract.
+Ownership follows the active collaboration profile in [roles.md](./roles.md) (resolve via `run_codex.sh --get-role --cwd <repo>` before dispatching). Antigravity always coordinates the host, locks contracts, audits diffs, and runs real host/visual QA.
 
-## 0. Dispatch Threshold (Leverage Each Model's Strengths)
+## 0. Dispatch Threshold (Driven by Active Role)
 
-- **Delegate to Codex (default for logic & precision execution)**: Backend modules, APIs, database/migrations, CLI/build/shell scripts, algorithms, data processing, tough RCA, **UI-free frontend logic** (state machines, sync/concurrency queues, offline caching, parsers), and **confirmed logic-level fixes from code reviews** where strict step-by-step boundary rigor matters.
-- **Do directly in Antigravity**: Frontend UI/CSS/visual layout polish, copy/docs edits, and truly trivial 1–5 line typos or wiring adjustments with zero state, parser, or contract risk.
-- **Opt-in exception — Supervisor / Full-Delegation Mode (Section 4)**: When the user explicitly asks Antigravity to conserve quota, supervise only, or have Codex write all code, delegate **all** implementation milestones (including frontend/wiring/tests) to fresh Codex sessions while Antigravity retains architecture, contracts, diff review, and host/visual QA.
+- **`standard` (default)**: Delegate backend modules, APIs, database/migrations, CLI/build/shell scripts, algorithms, data processing, tough RCA, **UI-free frontend logic** (state machines, sync/concurrency queues, offline caching, parsers), and **confirmed logic-level fixes from code reviews** to Codex (`--stage backend`); Antigravity owns frontend UI/CSS/visual layout polish, copy/docs edits, and trivial 1–5 line wiring edits.
+- **`swapped` (Codex leads frontend & UI design)**: Delegate **frontend/UI/visual architecture, components, layout polish, and design-system craft** to Codex (`--stage frontend`) while Antigravity owns backend/APIs, orchestration, and **real browser/desktop visual QA** on Codex's rendered output. Keep file ownership strictly disjoint when editing frontend and backend concurrently (or pass `--worktree`).
+- **`supervisor` (Section 4 — full delegation)**: Delegate **all** implementation milestones (frontend + backend + wiring + tests) to fresh Codex sessions while Antigravity retains architecture, contracts, diff review, and host/visual QA.
+- **`codex-lead` (Codex leads architecture/contracts/review)**: Antigravity writes frontend and backend implementation directly while using Codex strictly for read-only architectural proposals ([plan.md](./plan.md)) and independent read-only review ([review.md](./review.md)).
 
 ## 1. Pre-Dispatch Checklist (Antigravity)
 
 Before invoking Codex:
 
-1. Lock down **scope & writable paths** (e.g., `backend/` only; never touch `frontend/`).
-2. Define a **minimal API / data contract** (endpoints, request/response shapes, status codes, error format) so Codex does not invent defensive fallbacks for unknown callers.
+1. Lock down **scope & writable paths** matching the active role (e.g., `backend/` under `standard`, `frontend/` under `swapped`, or explicit milestone paths under `supervisor`).
+2. Define a **minimal API / data contract** (endpoints, request/response shapes, status codes, error format) — and for `--stage frontend` tasks, lock explicit design tokens, layout/responsive constraints, and user-visible flows — so Codex does not invent speculative fallbacks.
 3. Choose the **reasoning effort** (`--effort`):
    - `high` (default): standard endpoints, CRUD/business logic, migrations.
    - `xhigh` (or `max` only for the hardest race/algorithmic problems): complex architecture, concurrency/transactions, tricky root-cause debugging.
@@ -23,14 +23,14 @@ Before invoking Codex:
    - `smoke-only`: prototype or small change — run existing checks + 1 happy-path smoke check.
    - `high-signal` (default for production features): core business rules, real boundary errors, and main integration path only.
 
-## 2. Backend Prompt Template
+## 2. Implementation Prompt Template
 
-Include the contract, ownership scope, and the **Anti-Bloat & Engineering Guardrails** block verbatim in every backend task:
+Include the contract, ownership scope, and the **Anti-Bloat & Engineering Guardrails** block verbatim in every implementation task (adapt `<owned_dir>` and `<forbidden_dir>` to `backend/` under `standard` or `frontend/` under `swapped`):
 
 ```text
 OWNERSHIP & SCOPE:
-- You own the backend implementation under <backend_dir>. Do NOT modify frontend files or unrelated modules.
-- Internal backend architecture and implementation choices are yours within the contract below.
+- You own the implementation under <owned_dir>. Do NOT modify <forbidden_dir> or unrelated modules.
+- Internal architecture and implementation choices are yours within the contract below.
 
 CONTRACT:
 <endpoints, schemas, auth/DB expectations, runtime/port>
@@ -61,12 +61,12 @@ After `run_codex.sh` returns:
 3. **Act on bloat immediately**:
    - Small excess: trim directly before integrating under Standard Split (in Supervisor Mode §4, send a targeted `--mode resume` trim to Codex instead unless the user approves direct edits).
    - Substantial excess or contract drift: call `<skill_dir>/scripts/run_codex.sh --mode resume --session <session_id> --cwd "<cwd_from_round_1>" --effort medium` with exact instructions on what to strip or align (pass the exact `cwd:` printed in Round 1 — i.e., the created worktree path if `--worktree` was used, never the main repo path).
-4. Run the real backend + frontend integration check yourself before reporting completion to the user.
+4. Run the real backend + frontend integration check yourself (and inspect rendered UI in a real browser/preview whenever Codex edited frontend files) before reporting completion to the user.
 5. **Interrupted or missing-summary recovery**: If `run_codex.sh` exits `interrupted` or fails before writing `-o`, check the reported `cwd:` (worktree path), `session_id:`, and `--- WORKTREE CHANGES ---` (`git -C <cwd> diff --stat`) **before** re-running anything. If the code edits are already complete on disk, verify and review that diff directly instead of spending another Codex turn; if only partially done, resume with `--mode resume --session <session_id> --cwd "<cwd>"` and explicitly tell Codex to inspect existing uncommitted changes first and finish only the remaining work without redoing completed edits.
 
 ## 4. Supervisor Mode (Quota-Saving Full Delegation)
 
-Use this mode **only when the user opts in** (for example: asking Antigravity to save quota, act purely as tech lead / supervisor, or delegate all code writing to Codex across an ordered roadmap). Default workflows stay on the Standard Split above.
+Use this mode when the active role is `supervisor` (switched via Codex Monitor, `run_codex.sh --set-role supervisor`, or an explicit user request to conserve Antigravity quota, supervise only, or delegate all code writing to Codex across an ordered roadmap). Default workflows stay on the active profile from [roles.md](./roles.md).
 
 1. **Orchestrator-only boundary**: Antigravity writes **zero production code** by default and focuses strictly on codebase reconnaissance, architecture & contract locking, task slicing, diff auditing, host verification, and visual QA.
 2. **Fresh Codex session per milestone**: Break multi-part work into clean sequential milestones (e.g., `1A → 2 → 1B`) and launch a **new** `--mode exec` session for each milestone (with a clear `--label` for Codex Monitor, locked contract, anti-bloat guardrails, and test budget). Use `--mode resume` only for targeted trims or fixes inside the same milestone — never carry one long session across unrelated milestones.

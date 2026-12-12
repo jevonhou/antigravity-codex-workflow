@@ -51,6 +51,8 @@ const STRINGS = {
     presetsInvalidPath: 'Please enter an absolute directory path (starting with /)',
     stagePlan: 'Plan',
     stagePlanHint: 'Blind architecture & critique',
+    stageFrontend: 'Frontend',
+    stageFrontendHint: 'UI, layout & visual craft',
     stageBackend: 'Backend',
     stageBackendHint: 'Core logic & APIs',
     stageReview: 'Review',
@@ -59,6 +61,35 @@ const STRINGS = {
     stageTrimHint: 'Follow-ups & diff cleanup',
     stageImagegen: 'Image Gen',
     stageImagegenHint: 'Batched page illustrations',
+    roleBarLabel: 'Collaboration role',
+    roleScopeTitle: 'Role Scope',
+    roleGlobal: 'Global',
+    roleSwapBtn: 'Swap',
+    roleSwapTitle: (target) => `Swap role to ${target} (applies to next task)`,
+    roleClearProject: 'Clear project override',
+    roleNextTaskHint: 'Applies to next task · running tasks keep their role',
+    roleDisabledHint: 'Role storage disabled via environment',
+    roleErrorHint: (m) => `Role config error: ${m || 'invalid file'}`,
+    roleEnvBadge: (name) => `ENV: ${name}`,
+    roleEnvMenuNote: (name) => `CODEX_WORKER_ROLE overrides active runs to ${name}. Saving below updates persisted disk defaults only.`,
+    roleSavedEnvHint: (saved, active) => `Saved ${saved} on disk (CODEX_WORKER_ROLE keeps runs on ${active})`,
+    roleStandardName: 'Standard',
+    roleStandardShort: 'AGY FE · Codex BE',
+    roleStandardDesc: 'Antigravity leads frontend & visual polish; Codex leads backend & logic',
+    roleSwappedName: 'Swapped',
+    roleSwappedShort: 'Codex FE · AGY BE',
+    roleSwappedDesc: 'Codex leads frontend & UI design; Antigravity leads backend & QA',
+    roleSupervisorName: 'Supervisor',
+    roleSupervisorShort: 'Codex Full-Stack',
+    roleSupervisorDesc: 'Codex writes all code by milestone; Antigravity supervises & verifies',
+    roleCodexLeadName: 'Codex Lead',
+    roleCodexLeadShort: 'AGY Full-Stack',
+    roleCodexLeadDesc: 'Antigravity writes all code; Codex leads architecture, contracts & review',
+    metaRole: 'Role',
+    toastRoleUpdated: (name) => `Role set to ${name} (next task)`,
+    toastRoleCleared: (name) => `Project override cleared (inherits ${name})`,
+    toastRoleConflict: 'Role changed elsewhere — synced latest state',
+    toastRoleFailed: (m) => `Role update failed: ${m}`,
     stopRun: 'Stop run',
     stopModalTitle: 'Stop running task?',
     stopModalDesc: (title) =>
@@ -168,6 +199,8 @@ const STRINGS = {
     presetsInvalidPath: '请输入以 / 开头的绝对目录路径',
     stagePlan: '架构规划 (plan)',
     stagePlanHint: '双盲方案与互批',
+    stageFrontend: '前端设计 (frontend)',
+    stageFrontendHint: '界面布局与视觉打磨',
     stageBackend: '后端开发 (backend)',
     stageBackendHint: '独立后端与纯逻辑',
     stageReview: '代码审查 (review)',
@@ -176,6 +209,35 @@ const STRINGS = {
     stageTrimHint: '续跑修复与精简',
     stageImagegen: '批量出图 (imagegen)',
     stageImagegenHint: '页面插画与配图',
+    roleBarLabel: '协作角色分工',
+    roleScopeTitle: '生效范围',
+    roleGlobal: '全局',
+    roleSwapBtn: '互换',
+    roleSwapTitle: (target) => `一键互换为「${target}」（下一任务生效）`,
+    roleClearProject: '清除该项目覆写',
+    roleNextTaskHint: '下一任务生效 · 运行中任务保持原分工',
+    roleDisabledHint: '角色存储已被环境变量禁用',
+    roleErrorHint: (m) => `角色配置异常：${m || '文件格式无效'}`,
+    roleEnvBadge: (name) => `环境变量: ${name}`,
+    roleEnvMenuNote: (name) => `当前受 CODEX_WORKER_ROLE 覆盖，实际执行固定为「${name}」；下方仅修改磁盘持久化默认配置。`,
+    roleSavedEnvHint: (saved, active) => `磁盘已保存「${saved}」（受环境变量覆盖，实际仍为「${active}」）`,
+    roleStandardName: '标准分工',
+    roleStandardShort: 'AGY 前端 · Codex 后端',
+    roleStandardDesc: 'Antigravity 主写前端与视觉，Codex 主写后端与纯逻辑',
+    roleSwappedName: '角色互换',
+    roleSwappedShort: 'Codex 前端 · AGY 后端',
+    roleSwappedDesc: 'Codex 主写前端与视觉设计，Antigravity 负责后端与实屏验收',
+    roleSupervisorName: 'Codex 全托管',
+    roleSupervisorShort: 'Codex 全栈编码',
+    roleSupervisorDesc: 'Codex 按里程碑全栈编码，Antigravity 负责总控与验收',
+    roleCodexLeadName: 'AGY 全栈主写',
+    roleCodexLeadShort: 'AGY 编码 · Codex 领衔',
+    roleCodexLeadDesc: 'Antigravity 全栈编码，Codex 负责架构提案、契约与终审',
+    metaRole: '协作角色',
+    toastRoleUpdated: (name) => `已切至「${name}」· 下一任务生效`,
+    toastRoleCleared: (name) => `已清除项目覆写，现继承「${name}」`,
+    toastRoleConflict: '其他面板刚改过角色，已自动同步最新状态',
+    toastRoleFailed: (m) => `角色切换失败：${m}`,
     stopRun: '停止任务',
     stopModalTitle: '停止正在运行的任务？',
     stopModalDesc: (title) =>
@@ -255,8 +317,15 @@ function detectDefaultLocale(hostLocale) {
   return raw.startsWith('zh') ? 'zh' : 'en';
 }
 
-const PRESET_STAGES = ['plan', 'backend', 'review', 'trim', 'imagegen'];
+const PRESET_STAGES = ['plan', 'frontend', 'backend', 'review', 'trim', 'imagegen'];
 const EFFORT_OPTIONS = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
+const ROLE_PROFILES = ['standard', 'swapped', 'supervisor', 'codex-lead'];
+const ROLE_SWAP_MAP = {
+  standard: 'swapped',
+  swapped: 'standard',
+  supervisor: 'codex-lead',
+  'codex-lead': 'supervisor',
+};
 
 const state = {
   locale: detectDefaultLocale(''),
@@ -269,9 +338,27 @@ const state = {
     updatedAt: '',
     prefs: { locale: '' },
     activePresetCount: 0,
+    role: {
+      status: 'ok',
+      errorMessage: '',
+      rolesFile: '',
+      revision: 0,
+      global: 'standard',
+      globalSwapTarget: 'swapped',
+      envOverride: '',
+      projects: {},
+      effective: { profile: 'standard', source: 'default', projectPath: '' },
+      knownProjects: [],
+    },
     counts: { total: 0, running: 0, ok: 0, failed: 0, other: 0 },
     runs: [],
   },
+  roleScope: '__global__', // '__global__' | project absolute path
+  roleDropdown: null, // null | { rect }
+  roleSaving: false,
+  roleSaveEpoch: 0,
+  roleMutationSeq: 0,
+  roleSaveQueue: Promise.resolve(),
   filter: 'all', // 'all' | 'running' | 'finished'
   collapsedGroups: new Set(),
   selectedRunId: null,
@@ -344,6 +431,10 @@ const ICONS = {
     '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.6"/><ellipse cx="8" cy="8" rx="2.5" ry="5.6"/><path d="M2.6 8h10.8"/></svg>',
   check:
     '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3.2 8.4l3 3 6.4-6.6"/></svg>',
+  swap:
+    '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5.5h9.5M10 3l2.5 2.5L10 8"/><path d="M13 10.5H3.5M6 8l-2.5 2.5L6 13"/></svg>',
+  roles:
+    '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="5.2" r="2.2"/><path d="M2 12.6c.4-2 1.8-3.1 3.5-3.1s3.1 1.1 3.5 3.1"/><circle cx="11.2" cy="5.8" r="1.8"/><path d="M9.6 12.6c.3-1.4 1.3-2.3 2.5-2.3 1.1 0 2 .8 2.3 2.3"/></svg>',
 };
 
 function escapeHtml(text) {
@@ -631,6 +722,7 @@ function computeRenderFingerprint() {
             model: state.selectedDetail.model,
             effort: state.selectedDetail.effort,
             sandbox: state.selectedDetail.sandbox,
+            role: state.selectedDetail.role || '',
             tokensUsed: state.selectedDetail.tokensUsed,
             events: state.selectedDetail.events,
             editedFiles: state.selectedDetail.editedFiles,
@@ -641,11 +733,22 @@ function computeRenderFingerprint() {
         : null,
     };
   } else {
+    const roleState = getRoleData();
     viewKey = {
       v: 'list',
       filter: state.filter,
       collapsed: Array.from(state.collapsedGroups).sort(),
       presetCount: state.snapshot.activePresetCount || 0,
+      roleStatus: roleState.status || 'ok',
+      roleErr: roleState.errorMessage || '',
+      roleEnv: roleState.envOverride || '',
+      roleRev: roleState.revision ?? 0,
+      roleGlobal: roleState.global || 'standard',
+      roleProjects: roleState.projects || {},
+      roleKnown: (roleState.knownProjects || []).map((p) => `${p.path}:${p.role}:${p.persistedProfile}:${p.effectiveProfile}`),
+      roleScope: state.roleScope,
+      roleMenu: Boolean(state.roleDropdown),
+      roleSaving: state.roleSaving,
       counts: state.snapshot.counts,
       runs: (state.snapshot.runs || []).map((r) => ({
         id: r.runId,
@@ -653,6 +756,7 @@ function computeRenderFingerprint() {
         title: r.title,
         model: r.model,
         effort: r.effort,
+        role: r.role || '',
         activity: r.currentActivity,
         cmd: r.commandCount,
         files: r.editedFileCount,
@@ -677,10 +781,28 @@ function hasActiveTextSelection() {
   return Boolean(sel && !sel.isCollapsed && String(sel).trim().length > 0);
 }
 
+function applyIncomingSnapshot(incoming, { reqRoleSeq = state.roleMutationSeq } = {}) {
+  const curRole = state.snapshot.role;
+  const nextRole = incoming.role;
+  const keepNewerLocalRole =
+    state.roleSaving ||
+    reqRoleSeq !== state.roleMutationSeq ||
+    (curRole &&
+      nextRole &&
+      curRole.status === 'ok' &&
+      nextRole.status === 'ok' &&
+      Number.isInteger(curRole.revision) &&
+      Number.isInteger(nextRole.revision) &&
+      nextRole.revision < curRole.revision);
+  state.snapshot = keepNewerLocalRole ? { ...incoming, role: curRole } : incoming;
+  reconcileRoleScope();
+}
+
 async function fetchSnapshot({ fromPoll = false } = {}) {
   if (state.inFlight) return;
   state.inFlight = true;
   const reqLocaleSeq = state.localeSeq;
+  const reqRoleSeq = state.roleMutationSeq;
   try {
     const listRes = await app.callServerTool({
       name: 'codex_monitor_list_runs',
@@ -692,7 +814,7 @@ async function fetchSnapshot({ fromPoll = false } = {}) {
         state.error = msg;
       }
     } else if (listRes?.structuredContent?.runs) {
-      state.snapshot = listRes.structuredContent;
+      applyIncomingSnapshot(listRes.structuredContent, { reqRoleSeq });
       state.hasInitialData = true;
       if (!state.localeSaving && reqLocaleSeq === state.localeSeq) {
         applySnapshotLocale(state.snapshot);
@@ -744,6 +866,7 @@ function schedulePoll() {
 
 async function openDetail(runId) {
   const reqSeq = ++state.detailSeq;
+  state.roleDropdown = null;
   state.view = 'detail';
   state.selectedRunId = runId;
   state.selectedDetail = null;
@@ -980,7 +1103,7 @@ async function handleStopRun(runId) {
       arguments: { runId },
     });
     if (res?.structuredContent?.snapshot) {
-      state.snapshot = res.structuredContent.snapshot;
+      applyIncomingSnapshot(res.structuredContent.snapshot);
     }
     if (res?.isError) {
       showToast(t().toastStopFailed(res.structuredContent?.reason || 'unknown'));
@@ -1039,7 +1162,7 @@ async function handleClearFinished() {
       arguments: {},
     });
     if (res?.structuredContent?.snapshot) {
-      state.snapshot = res.structuredContent.snapshot;
+      applyIncomingSnapshot(res.structuredContent.snapshot);
     }
     const removed = res?.structuredContent?.removed ?? 0;
     showToast(t().toastCleared(removed));
@@ -1160,6 +1283,340 @@ function formatModelBadge(run, dict) {
   return effort ? `${model} · ${effort}` : model;
 }
 
+function getRoleData() {
+  return (
+    state.snapshot.role || {
+      status: 'ok',
+      errorMessage: '',
+      rolesFile: '',
+      revision: 0,
+      global: 'standard',
+      globalSwapTarget: 'swapped',
+      envOverride: '',
+      projects: {},
+      effective: { profile: 'standard', source: 'default', projectPath: '' },
+      knownProjects: [],
+    }
+  );
+}
+
+function reconcileRoleScope() {
+  if (state.roleScope === '__global__') return;
+  const roleData = getRoleData();
+  const known = Array.isArray(roleData.knownProjects) ? roleData.knownProjects : [];
+  const hasExplicit = Boolean(roleData.projects?.[state.roleScope]);
+  if (!hasExplicit && !known.some((p) => p.path === state.roleScope)) {
+    state.roleScope = '__global__';
+  }
+}
+
+function getRoleMeta(profile, dict = t()) {
+  if (profile === 'swapped') {
+    return { name: dict.roleSwappedName, short: dict.roleSwappedShort, desc: dict.roleSwappedDesc };
+  }
+  if (profile === 'supervisor') {
+    return { name: dict.roleSupervisorName, short: dict.roleSupervisorShort, desc: dict.roleSupervisorDesc };
+  }
+  if (profile === 'codex-lead') {
+    return { name: dict.roleCodexLeadName, short: dict.roleCodexLeadShort, desc: dict.roleCodexLeadDesc };
+  }
+  return { name: dict.roleStandardName, short: dict.roleStandardShort, desc: dict.roleStandardDesc };
+}
+
+function resolveScopeRole(roleData, scope) {
+  const status = roleData.status || 'ok';
+  const errorMessage = roleData.errorMessage || '';
+  const globalRole = ROLE_PROFILES.includes(roleData.global) ? roleData.global : 'standard';
+  const envOverride = ROLE_PROFILES.includes(roleData.envOverride) ? roleData.envOverride : '';
+  const isGlobal = scope === '__global__';
+  const known = Array.isArray(roleData.knownProjects) ? roleData.knownProjects : [];
+  const projEntry = !isGlobal ? known.find((p) => p.path === scope) : null;
+  const exactOverride = !isGlobal ? roleData.projects?.[scope] || projEntry?.role || '' : '';
+
+  const persistedProfile = isGlobal
+    ? globalRole
+    : ROLE_PROFILES.includes(projEntry?.persistedProfile)
+      ? projEntry.persistedProfile
+      : ROLE_PROFILES.includes(exactOverride)
+        ? exactOverride
+        : globalRole;
+  const persistedSource = isGlobal
+    ? roleData.globalSource || 'default'
+    : projEntry?.persistedSource || (exactOverride ? `project:${scope}` : 'global');
+  const swapTarget = isGlobal
+    ? ROLE_PROFILES.includes(roleData.globalSwapTarget)
+      ? roleData.globalSwapTarget
+      : ROLE_SWAP_MAP[globalRole] || 'swapped'
+    : ROLE_PROFILES.includes(projEntry?.swapTarget)
+      ? projEntry.swapTarget
+      : ROLE_SWAP_MAP[persistedProfile] || 'swapped';
+  const effectiveProfile = envOverride
+    ? envOverride
+    : isGlobal
+      ? persistedProfile
+      : ROLE_PROFILES.includes(projEntry?.effectiveProfile)
+        ? projEntry.effectiveProfile
+        : persistedProfile;
+  const effectiveSource = envOverride
+    ? 'env'
+    : isGlobal
+      ? persistedSource
+      : projEntry?.effectiveSource || persistedSource;
+  const scopeLabel = isGlobal
+    ? t().roleGlobal
+    : projEntry?.label || scope.split('/').filter(Boolean).pop() || scope;
+
+  return {
+    roleData,
+    status,
+    errorMessage,
+    isGlobal,
+    globalRole,
+    envOverride,
+    projectOverride: exactOverride,
+    persistedProfile,
+    persistedSource,
+    swapTarget,
+    activeProfile: effectiveProfile,
+    effectiveSource,
+    scopeLabel,
+    knownProjects: known,
+  };
+}
+
+function getCurrentRoleContext() {
+  return resolveScopeRole(getRoleData(), state.roleScope);
+}
+
+function notifyRoleContextBestEffort(roleProfile, scopeLabel, envOverride = '') {
+  if (!state.hostCapabilities?.updateModelContext || envOverride) return;
+  const meta = getRoleMeta(roleProfile, STRINGS.en);
+  app
+    .updateModelContext({
+      content: [
+        {
+          type: 'text',
+          text: `Codex Worker role updated (${scopeLabel}): ${roleProfile} — ${meta.desc}. Applies to the next task; running tasks keep their original role.`,
+        },
+      ],
+    })
+    .catch(() => {});
+}
+
+function enqueueRoleMutation(actionPayload, { isClear = false } = {}) {
+  if (state.roleSaving) return state.roleSaveQueue;
+  const capturedScope = state.roleScope;
+  const capturedRoleData = getRoleData();
+  if ((capturedRoleData.status || 'ok') !== 'ok') return state.roleSaveQueue;
+  const capturedRevision = Number.isInteger(capturedRoleData.revision) ? capturedRoleData.revision : 0;
+  const capturedEpoch = state.roleSaveEpoch;
+  const reqArgs = {
+    ...(capturedScope === '__global__'
+      ? { scope: 'global' }
+      : { scope: 'project', projectPath: capturedScope }),
+    ...actionPayload,
+    expectedRevision: capturedRevision,
+  };
+
+  state.roleSaving = true;
+  state.roleMutationSeq += 1;
+  render({ force: true });
+
+  state.roleSaveQueue = state.roleSaveQueue
+    .catch(() => {})
+    .then(async () => {
+      if (capturedEpoch !== state.roleSaveEpoch) return;
+      try {
+        const res = await app.callServerTool({
+          name: 'codex_monitor_set_role',
+          arguments: reqArgs,
+        });
+        const sc = res?.structuredContent;
+        if (sc?.role) {
+          state.roleMutationSeq += 1;
+          state.snapshot = { ...state.snapshot, role: sc.role };
+          reconcileRoleScope();
+        }
+        if (sc?.conflict) {
+          state.roleSaveEpoch += 1;
+          showToast(t().toastRoleConflict);
+          return;
+        }
+        if (res?.isError) {
+          throw new Error(sc?.message || res.content?.[0]?.text || 'error');
+        }
+        const savedRoleData = getRoleData();
+        const savedCtx = resolveScopeRole(savedRoleData, capturedScope);
+        const serverPersistedProfile =
+          capturedScope !== '__global__' && ROLE_PROFILES.includes(sc?.role?.targetPersisted?.profile)
+            ? sc.role.targetPersisted.profile
+            : savedCtx.persistedProfile;
+        const resolvedActiveProfile = savedCtx.envOverride || serverPersistedProfile;
+        const persistedMeta = getRoleMeta(serverPersistedProfile);
+        if (savedCtx.envOverride) {
+          showToast(t().roleSavedEnvHint(persistedMeta.name, getRoleMeta(savedCtx.envOverride).name));
+        } else if (isClear) {
+          showToast(t().toastRoleCleared(persistedMeta.name));
+        } else {
+          showToast(t().toastRoleUpdated(persistedMeta.name));
+        }
+        notifyRoleContextBestEffort(
+          resolvedActiveProfile,
+          capturedScope === '__global__' ? 'global' : capturedScope,
+          savedCtx.envOverride,
+        );
+      } catch (err) {
+        state.roleSaveEpoch += 1;
+        showToast(t().toastRoleFailed(err instanceof Error ? err.message : String(err)));
+      } finally {
+        state.roleSaving = false;
+        render({ force: true });
+      }
+    });
+  return state.roleSaveQueue;
+}
+
+function handleSwapRole() {
+  if (state.roleSaving) return;
+  state.roleDropdown = null;
+  return enqueueRoleMutation({ swap: true });
+}
+
+function handleSelectRole(profile) {
+  if (state.roleSaving || !ROLE_PROFILES.includes(profile)) return;
+  state.roleDropdown = null;
+  return enqueueRoleMutation({ profile });
+}
+
+function handleClearProjectRole() {
+  if (state.roleSaving || state.roleScope === '__global__') return;
+  state.roleDropdown = null;
+  return enqueueRoleMutation({ clearProject: true }, { isClear: true });
+}
+
+function renderRoleBar(dict) {
+  const ctx = getCurrentRoleContext();
+  if (ctx.status === 'disabled' || ctx.status === 'error') {
+    const note =
+      ctx.status === 'disabled' ? dict.roleDisabledHint : dict.roleErrorHint(ctx.errorMessage);
+    const activeMeta = getRoleMeta(ctx.activeProfile, dict);
+    return `<div class="role-bar is-unavailable" role="region" aria-label="${escapeHtml(dict.roleBarLabel)}">
+      <button class="role-trigger" type="button" disabled title="${escapeHtml(note)}">
+        <span class="role-trigger-icon">${ICONS.roles}</span>
+        <span class="role-trigger-text">
+          ${ctx.envOverride ? `<span class="role-name">${escapeHtml(activeMeta.name)}</span>` : ''}
+          <span class="role-status-note">${escapeHtml(note)}</span>
+        </span>
+        ${ctx.envOverride ? `<span class="role-env-badge">${escapeHtml(dict.roleEnvBadge(activeMeta.name))}</span>` : ''}
+      </button>
+      <button class="role-swap-btn" type="button" disabled title="${escapeHtml(note)}">
+        ${ICONS.swap}
+        <span>${escapeHtml(dict.roleSwapBtn)}</span>
+      </button>
+    </div>`;
+  }
+
+  const displayProfile = ctx.activeProfile;
+  const meta = getRoleMeta(displayProfile, dict);
+  const swapMeta = getRoleMeta(ctx.swapTarget, dict);
+  const open = Boolean(state.roleDropdown);
+  const scopeClass = !ctx.isGlobal && ctx.projectOverride ? ' is-project' : '';
+  const envBadge = ctx.envOverride
+    ? `<span class="role-env-badge" title="${escapeHtml(dict.roleEnvMenuNote(meta.name))}">${escapeHtml(dict.roleEnvBadge(meta.name))}</span>`
+    : '';
+
+  return `<div class="role-bar" role="region" aria-label="${escapeHtml(dict.roleBarLabel)}">
+    <button class="role-trigger${open ? ' is-open' : ''}" type="button" id="btn-role-menu" ${state.roleSaving ? 'disabled' : ''} aria-expanded="${open}" aria-haspopup="listbox" title="${escapeHtml(meta.desc)}">
+      <span class="role-trigger-icon">${ICONS.roles}</span>
+      <span class="role-trigger-text">
+        <span class="role-name">${escapeHtml(meta.name)}</span>
+        <span class="role-split">${escapeHtml(meta.short)}</span>
+      </span>
+      ${envBadge}
+      <span class="role-scope-pill${scopeClass}" title="${escapeHtml(ctx.isGlobal ? dict.roleGlobal : state.roleScope)}">${escapeHtml(ctx.scopeLabel)}</span>
+      <span class="dropdown-chevron">${ICONS.chevron}</span>
+    </button>
+    <button class="role-swap-btn" type="button" id="btn-role-swap" ${state.roleSaving ? 'disabled' : ''} title="${escapeHtml(dict.roleSwapTitle(swapMeta.name))}" aria-label="${escapeHtml(dict.roleSwapTitle(swapMeta.name))}">
+      ${ICONS.swap}
+      <span>${escapeHtml(dict.roleSwapBtn)}</span>
+    </button>
+  </div>`;
+}
+
+function renderRoleDropdownMenu() {
+  if (state.view !== 'list' || !state.roleDropdown || state.roleSaving) return '';
+  const { rect } = state.roleDropdown;
+  const dict = t();
+  const ctx = getCurrentRoleContext();
+  if (ctx.status !== 'ok') return '';
+  const projects = ctx.knownProjects || [];
+  const showScopeSection = projects.length > 0 || !ctx.isGlobal;
+  const renderedProjects = projects.slice();
+  if (!ctx.isGlobal && !renderedProjects.some((p) => p.path === state.roleScope)) {
+    renderedProjects.unshift({
+      path: state.roleScope,
+      label: ctx.scopeLabel,
+      role: ctx.projectOverride,
+    });
+  }
+
+  const scopeChips = [
+    `<button class="role-scope-chip${ctx.isGlobal ? ' active' : ''}" type="button" data-role-scope="__global__"><span>${escapeHtml(dict.roleGlobal)}</span></button>`,
+    ...renderedProjects.map((p) => {
+      const active = state.roleScope === p.path;
+      const label = p.label || p.path.split('/').filter(Boolean).pop() || p.path;
+      return `<button class="role-scope-chip${active ? ' active' : ''}" type="button" data-role-scope="${escapeHtml(p.path)}" title="${escapeHtml(p.path)}"><span>${escapeHtml(label)}</span></button>`;
+    }),
+  ].join('');
+
+  const envNoticeHtml = ctx.envOverride
+    ? `<div class="role-menu-env-note">${escapeHtml(dict.roleEnvMenuNote(getRoleMeta(ctx.envOverride, dict).name))}</div>`
+    : '';
+
+  const profileItems = ROLE_PROFILES.map((profile) => {
+    const meta = getRoleMeta(profile, dict);
+    const selected = ctx.persistedProfile === profile && (ctx.isGlobal || Boolean(ctx.projectOverride));
+    return `<button class="dropdown-item${selected ? ' is-selected' : ''}" type="button" role="option" data-role-pick="${escapeHtml(profile)}" aria-selected="${selected}">
+      <span class="dropdown-check">${selected ? ICONS.check : ''}</span>
+      <span class="dropdown-item-body">
+        <span class="dropdown-item-label">${escapeHtml(meta.name)} · ${escapeHtml(meta.short)}</span>
+        <span class="role-item-desc">${escapeHtml(meta.desc)}</span>
+      </span>
+    </button>`;
+  }).join('');
+
+  const clearItem =
+    !ctx.isGlobal && ctx.projectOverride
+      ? `<div class="dropdown-divider"></div>
+         <button class="dropdown-item is-custom" type="button" id="btn-role-clear-project">
+           <span class="dropdown-check"></span>
+           <span class="dropdown-item-body"><span class="dropdown-item-label">${escapeHtml(dict.roleClearProject)}</span></span>
+         </button>`
+      : '';
+
+  const menuWidth = Math.max(rect.width, 256);
+  const left = Math.max(8, Math.min(rect.left, window.innerWidth - menuWidth - 8));
+  const spaceBelow = Math.max(0, window.innerHeight - rect.bottom - 12);
+  const maxHeight = Math.max(140, Math.min(360, spaceBelow));
+  const posStyle = `left:${Math.round(left)}px;top:${Math.round(rect.bottom + 5)}px;width:${Math.round(menuWidth)}px;max-height:${Math.round(maxHeight)}px;`;
+
+  return `<div class="dropdown-menu" id="role-dropdown-menu" role="listbox" style="${posStyle}">
+    ${envNoticeHtml}
+    ${
+      showScopeSection
+        ? `<div class="role-menu-head">
+            <span class="role-menu-caption">${escapeHtml(dict.roleScopeTitle)}</span>
+            <div class="role-scope-list">${scopeChips}</div>
+          </div>
+          <div class="dropdown-divider"></div>`
+        : ''
+    }
+    ${profileItems}
+    ${clearItem}
+    <div class="role-menu-foot">${escapeHtml(dict.roleNextTaskHint)}</div>
+  </div>`;
+}
+
 function renderRunCard(run, dict, groupTitle) {
   const badgeText = formatModelBadge(run, dict);
   const highTier = isHighTierRun(run.model, run.effort) ? ' high-tier' : '';
@@ -1167,8 +1624,13 @@ function renderRunCard(run, dict, groupTitle) {
   const durStr = formatDuration(liveDurationMs(run));
   const activityText = localizedActivity(run);
   const showProject = run.projectName && run.projectName !== groupTitle;
+  const roleTag =
+    run.role && run.role !== 'standard'
+      ? `<span class="meta-tag role-tag">${escapeHtml(getRoleMeta(run.role, dict).name)}</span>`
+      : '';
   const tags = [
     `<span class="meta-tag">${escapeHtml(run.mode)}</span>`,
+    roleTag,
     showProject ? `<span class="meta-tag">${escapeHtml(run.projectName)}</span>` : '',
     run.commandCount > 0 ? `<span class="meta-tag meta-mono">${escapeHtml(dict.cmdUnit(run.commandCount))}</span>` : '',
     run.editedFileCount > 0
@@ -1326,6 +1788,7 @@ function renderListView() {
         <button class="icon-btn" type="button" id="btn-clear" title="${escapeHtml(dict.clearFinished)}" aria-label="${escapeHtml(dict.clearFinished)}" ${finishedCount === 0 ? 'disabled' : ''}>${ICONS.trash}</button>
       </div>
     </header>
+    ${renderRoleBar(dict)}
     <nav class="filter-bar" aria-label="Filter runs">
       <button class="filter-tab${state.filter === 'all' ? ' active' : ''}" type="button" data-filter="all"><span class="filter-tab-inner"><span>${escapeHtml(dict.filterAll)}</span><span class="filter-count">${totalCount}</span></span></button>
       <button class="filter-tab${state.filter === 'running' ? ' active' : ''}" type="button" data-filter="running"><span class="filter-tab-inner"><span>${escapeHtml(dict.filterRunning)}</span><span class="filter-count">${runningCount}</span></span></button>
@@ -1447,14 +1910,22 @@ function renderDetailView() {
               <div class="stat-label">${escapeHtml(dict.metaDurationTokens)}</div>
               <div class="stat-value"><span data-live-dur="${escapeHtml(detail.runId)}">${escapeHtml(durStr)}</span> · ${escapeHtml(tokenStr)}</div>
             </div>
-            <div class="stat-cell${showGroupRow ? ' has-full-after' : ''}">
+            <div class="stat-cell${showGroupRow || detail.role ? ' has-full-after' : ''}">
               <div class="stat-label">${escapeHtml(dict.metaEffort)}</div>
               <div class="stat-value">${escapeHtml(detail.effort || dict.defaultVal)}</div>
             </div>
-            <div class="stat-cell${showGroupRow ? ' has-full-after' : ''}">
+            <div class="stat-cell${showGroupRow || detail.role ? ' has-full-after' : ''}">
               <div class="stat-label">${escapeHtml(dict.metaProject)}</div>
               <div class="stat-value" title="${escapeHtml(detail.cwd || '')}">${escapeHtml(detail.projectName || detail.cwd || '—')}</div>
             </div>
+            ${
+              detail.role
+                ? `<div class="stat-cell full-row${showGroupRow ? ' has-full-after' : ''}">
+                    <div class="stat-label">${escapeHtml(dict.metaRole)}</div>
+                    <div class="stat-value">${escapeHtml(getRoleMeta(detail.role, dict).name)} (${escapeHtml(detail.role)})</div>
+                  </div>`
+                : ''
+            }
             ${
               showGroupRow
                 ? `<div class="stat-cell full-row">
@@ -1495,6 +1966,7 @@ function renderDetailView() {
 
 function stageMeta(stage, dict) {
   if (stage === 'plan') return { name: dict.stagePlan, hint: dict.stagePlanHint };
+  if (stage === 'frontend') return { name: dict.stageFrontend, hint: dict.stageFrontendHint };
   if (stage === 'backend') return { name: dict.stageBackend, hint: dict.stageBackendHint };
   if (stage === 'review') return { name: dict.stageReview, hint: dict.stageReviewHint };
   if (stage === 'trim') return { name: dict.stageTrim, hint: dict.stageTrimHint };
@@ -1852,6 +2324,7 @@ function render({ force = false, fromPoll = false, resetScroll = false } = {}) {
   root.innerHTML =
     viewHtml +
     renderDropdownMenu() +
+    renderRoleDropdownMenu() +
     renderModal() +
     (state.toast ? `<div class="toast" role="status">${escapeHtml(state.toast)}</div>` : '');
 
@@ -1859,7 +2332,39 @@ function render({ force = false, fromPoll = false, resetScroll = false } = {}) {
     restoreScrollPositions(root, savedScroll, { fromPoll });
   }
 
-  root.querySelector('#btn-presets')?.addEventListener('click', () => openPresetsView());
+  root.querySelector('#btn-presets')?.addEventListener('click', () => {
+    state.roleDropdown = null;
+    openPresetsView();
+  });
+  root.querySelector('#btn-role-swap')?.addEventListener('click', () => handleSwapRole());
+  root.querySelector('#btn-role-menu')?.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    if (state.roleDropdown) {
+      state.roleDropdown = null;
+    } else {
+      const r = ev.currentTarget.getBoundingClientRect();
+      state.roleDropdown = { rect: { top: r.top, bottom: r.bottom, left: r.left, width: r.width } };
+    }
+    render({ force: true });
+  });
+  root.querySelectorAll('[data-role-scope]').forEach((el) => {
+    el.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      state.roleScope = el.getAttribute('data-role-scope') || '__global__';
+      render({ force: true });
+    });
+  });
+  root.querySelectorAll('[data-role-pick]').forEach((el) => {
+    el.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      const profile = el.getAttribute('data-role-pick');
+      if (profile) handleSelectRole(profile);
+    });
+  });
+  root.querySelector('#btn-role-clear-project')?.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    handleClearProjectRole();
+  });
   root.querySelector('#btn-lang')?.addEventListener('click', () => handleToggleLocale());
   root.querySelector('#btn-refresh')?.addEventListener('click', () => fetchSnapshot());
   root.querySelector('#btn-clear')?.addEventListener('click', () => openClearModal());
@@ -2004,12 +2509,13 @@ function render({ force = false, fromPoll = false, resetScroll = false } = {}) {
     el.addEventListener('blur', commit);
   });
   const mainScroller = root.querySelector('.content');
-  if (mainScroller && state.openDropdown) {
+  if (mainScroller && (state.openDropdown || state.roleDropdown)) {
     mainScroller.addEventListener(
       'scroll',
       () => {
-        if (state.openDropdown) {
+        if (state.openDropdown || state.roleDropdown) {
           state.openDropdown = null;
+          state.roleDropdown = null;
           render({ force: true });
         }
       },
@@ -2114,7 +2620,7 @@ app.ontoolresult = (result) => {
     return;
   }
   if (result?.structuredContent?.runs && !state.hasInitialData) {
-    state.snapshot = result.structuredContent;
+    applyIncomingSnapshot(result.structuredContent);
     state.hasInitialData = true;
     if (!state.localeSaving) {
       applySnapshotLocale(state.snapshot);
@@ -2131,16 +2637,23 @@ app.onhostcontextchanged = (ctx) => {
 };
 
 document.addEventListener('click', (ev) => {
+  let changed = false;
   if (state.openDropdown && !ev.target?.closest?.('#dropdown-menu')) {
     state.openDropdown = null;
-    render({ force: true });
+    changed = true;
   }
+  if (state.roleDropdown && !ev.target?.closest?.('#role-dropdown-menu') && !ev.target?.closest?.('#btn-role-menu')) {
+    state.roleDropdown = null;
+    changed = true;
+  }
+  if (changed) render({ force: true });
 });
 
 document.addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape') {
-    if (state.openDropdown) {
+    if (state.openDropdown || state.roleDropdown) {
       state.openDropdown = null;
+      state.roleDropdown = null;
       render({ force: true });
     } else if (state.modal) {
       closeModal();
@@ -2149,8 +2662,9 @@ document.addEventListener('keydown', (ev) => {
 });
 
 window.addEventListener('resize', () => {
-  if (state.openDropdown) {
+  if (state.openDropdown || state.roleDropdown) {
     state.openDropdown = null;
+    state.roleDropdown = null;
     render({ force: true });
   }
 });

@@ -1,6 +1,6 @@
 # Blind Independent Planning Guide (Read-Only)
 
-Use Codex as an independent second architectural brain **before** writing code on major changes. Gemini excels at product sense, UX synthesis, and clear communication; Codex excels at systems rigor and failure-mode analysis. Running both independently eliminates confirmation bias and exposes structural flaws before implementation starts.
+Use Codex as an independent second architectural brain **before** writing code on major changes. Running both Antigravity and Codex independently eliminates confirmation bias and exposes structural, UX, and failure-mode flaws before implementation starts (under `swapped` or `codex-lead` in [roles.md](./roles.md), Codex's independent proposal serves as the lead technical/design proposal, still verified against real code by Antigravity before execution).
 
 ## 1. When to Trigger (and When to Skip)
 

@@ -16,6 +16,7 @@ trap 'rm -rf -- "$TMP_ROOT"' EXIT
 export TMPDIR="$TMP_ROOT"
 # Disable state tracking by default so unrelated tests never write to user state directories.
 export CODEX_WORKER_STATE_DIR=off
+unset CODEX_WORKER_ROLE CODEX_WORKER_ROLES_FILE CODEX_WORKER_PRESETS_FILE
 
 FAKE_BIN="$TMP_ROOT/bin"
 WORK_REPO="$TMP_ROOT/repo"
@@ -530,21 +531,25 @@ STATE_INT_DIR="$TMP_ROOT/state-int"
 STATE_INT_PID_FILE="$TMP_ROOT/state-int.pid"
 PATH="$FAKE_BIN:$PATH" MOCK_CODEX_ARGS_FILE="$TMP_ROOT/state-int.args" \
   MOCK_CODEX_PID_FILE="$STATE_INT_PID_FILE" MOCK_CODEX_SLEEP=10 \
-  CODEX_WORKER_STATE_DIR="$STATE_INT_DIR" \
+  CODEX_WORKER_STATE_DIR="$STATE_INT_DIR" CODEX_WORKER_ROLES_FILE="$TMP_ROOT/interrupt.tsv" \
   bash "$WRAPPER" --cwd "$WORK_REPO" --label "Long review" --prompt "Wait" >"$TMP_ROOT/state-int.out" 2>&1 &
 STATE_INT_WRAPPER_PID=$!
 for _ in $(seq 1 40); do
   [[ -s "$STATE_INT_PID_FILE" ]] && break
   sleep 0.05
 done
+CODEX_WORKER_STATE_DIR="$STATE_INT_DIR" CODEX_WORKER_ROLES_FILE="$TMP_ROOT/interrupt.tsv" \
+  bash "$WRAPPER" --set-role swapped >/dev/null
 kill -TERM "$STATE_INT_WRAPPER_PID" 2>/dev/null || true
 set +e
 wait "$STATE_INT_WRAPPER_PID"
 STATE_INT_RC=$?
 set -e
 assert_eq "$STATE_INT_RC" "143" "interrupted state-tracked run exits 143"
+assert_line "$(cat "$TMP_ROOT/state-int.out")" "role: standard (default)" "mid-run switch leaves the report unchanged"
 STATE_INT_FILES=("$STATE_INT_DIR"/*.json)
 assert_eq "${#STATE_INT_FILES[@]}" "1" "interrupted run leaves one state file"
+assert_contains "$(cat "${STATE_INT_FILES[0]}")" '"role": "standard"' "mid-run switch leaves interrupted state frozen"
 if [[ -f "${STATE_INT_FILES[0]}" ]]; then
   PASS=$((PASS + 1))
 else
@@ -639,6 +644,7 @@ cat >"$PRESETS_FILE" <<EOF
   "version": 1,
   "global": {
     "plan": { "model": "", "effort": "xhigh" },
+    "frontend": { "model": "frontend-model", "effort": "medium" },
     "backend": { "model": "gpt-6.2-sol", "effort": "high" },
     "review": { "model": "gpt-6.2-sol", "effort": "xhigh" },
     "trim": { "model": "gpt-6.2-sol", "effort": "medium" },
@@ -744,25 +750,153 @@ else
   PASS=$((PASS + 1))
 fi
 
-# 13. Agent Skills spec guard: SKILL.md frontmatter description must be <= 1024 characters
+# 13. Agent Skills spec guard: SKILL.md frontmatter description must be <= 1024 UTF-8 bytes
 DESC_LEN="$(awk '
   /^---$/ { fm++; next }
   fm == 1 && /^description:/ { in_desc = 1; next }
   fm == 1 && in_desc && /^[[:space:]]/ {
-    sub(/^[[:space:]]+/, "")
+    if (!indent) indent = match($0, /[^[:space:]]/) - 1
     if (desc != "") desc = desc " "
-    desc = desc $0
+    desc = desc substr($0, indent + 1)
     next
   }
   fm == 1 && in_desc { in_desc = 0 }
-  END { print length(desc) }
-' "$SKILL_FILE")"
+  END { printf "%s", desc }
+' "$SKILL_FILE" | wc -c)"
 if [[ "$DESC_LEN" -gt 0 && "$DESC_LEN" -le 1024 ]]; then
   PASS=$((PASS + 1))
 else
-  echo "FAIL: SKILL.md description length ($DESC_LEN) must be between 1 and 1024 chars" >&2
+  echo "FAIL: SKILL.md description length ($DESC_LEN) must be between 1 and 1024 UTF-8 bytes" >&2
   FAIL=$((FAIL + 1))
 fi
+
+# 14. Role commands must work before prompt capture, with only Bash and filesystem/Git tools.
+ROLE_BIN="$TMP_ROOT/role-bin"
+ROLE_REPO="$TMP_ROOT/role 项目"
+ROLE_WT="$TMP_ROOT/role-wt"
+ROLE_FILE="$TMP_ROOT/config/roles.tsv"
+mkdir -p "$ROLE_BIN" "$ROLE_REPO/src"
+for tool in git basename dirname mkdir mktemp mv rm rmdir sleep stat date; do
+  ln -s "$(command -v "$tool")" "$ROLE_BIN/$tool"
+done
+git -C "$ROLE_REPO" init -q
+git -C "$ROLE_REPO" -c user.name=Test -c user.email=test@example.invalid commit -q --allow-empty --no-gpg-sign -m base
+git -C "$ROLE_REPO" worktree add -q --detach "$ROLE_WT"
+mkdir "$ROLE_WT/src"
+
+role_cli() {
+  PATH="$ROLE_BIN" CODEX_WORKER_STATE_DIR="$TMP_ROOT/roles/runs" CODEX_WORKER_ROLES_FILE="$ROLE_FILE" \
+    /bin/bash "$WRAPPER" "$@"
+}
+
+assert_eq "$(TMPDIR="$TMP_ROOT/missing" role_cli --get-role)" \
+  $'profile: standard\nsource: default\nprojectPath: \nrevision: 0' "empty role store does not require a prompt temp dir"
+assert_eq "$(role_cli --set-role supervisor)" \
+  $'profile: supervisor\nsource: global\nprojectPath: \nrevision: 1' "set global without codex or JSON tools"
+assert_eq "$(role_cli --swap-role --scope project --cwd "$ROLE_REPO")" \
+  "$(printf 'profile: codex-lead\nsource: project:%s\nprojectPath: %s\nrevision: 2' "$ROLE_REPO" "$ROLE_REPO")" \
+  "project swap inherits global"
+for dir in "$ROLE_REPO/src" "$ROLE_WT/src"; do
+  assert_line "$(role_cli --get-role --cwd "$dir")" "source: project:$ROLE_REPO" "match role in $dir"
+done
+assert_line "$(CODEX_WORKER_ROLE=standard role_cli --get-role --cwd "$ROLE_REPO")" "source: env" "env beats project"
+assert_eq "$(role_cli --clear-role --cwd "$ROLE_REPO")" \
+  $'profile: supervisor\nsource: global\nprojectPath: \nrevision: 3' "clear falls back to global"
+assert_line "$(role_cli --swap-role)" "profile: codex-lead" "global swap"
+assert_line "$(role_cli --set-role swapped --scope project --cwd "$ROLE_REPO")" "profile: swapped" "set project"
+BEFORE_ROLE="$(cat "$ROLE_FILE")"
+assert_line "$(CODEX_WORKER_ROLES_FILE="$ROLE_FILE" /bin/bash "$WRAPPER" --get-role)" "revision: 0" "disabled state wins over role path"
+DISABLED_RC=0
+DISABLED_OUT="$(CODEX_WORKER_STATE_DIR="$TMP_ROOT/disabled/runs" CODEX_WORKER_ROLES_FILE=Off \
+  /bin/bash "$WRAPPER" --swap-role 2>&1)" || DISABLED_RC=$?
+assert_eq "$DISABLED_RC" "2" "disabled role writes fail"
+assert_contains "$DISABLED_OUT" "disabled" "disabled storage error"
+assert_eq "$([[ -e "$TMP_ROOT/disabled" ]] && echo created || echo absent)" absent "disabled storage creates nothing"
+
+# Role paths use the physical prefix even for a missing child of a symlink.
+ALIAS_DIR="$TMP_ROOT/alias"
+REAL_DIR="$TMP_ROOT/real‍项目"
+mkdir "$REAL_DIR"
+ln -s "$REAL_DIR" "$ALIAS_DIR"
+ALIAS_FILE="$TMP_ROOT/alias.tsv"
+alias_role() {
+  PATH="$ROLE_BIN" CODEX_WORKER_STATE_DIR=" $TMP_ROOT/runs/. " CODEX_WORKER_ROLES_FILE=" $ALIAS_FILE " \
+    /bin/bash "$WRAPPER" "$@"
+}
+printf 'version\t1\nrevision\t5\nglobal\tstandard\nproject\t%s\tswapped\nproject\t%s\tsupervisor\n' \
+  "$REAL_DIR" "$ALIAS_DIR" > "$ALIAS_FILE"
+assert_line "$(alias_role --get-role --cwd "$REAL_DIR")" "profile: supervisor" "last alias row wins"
+assert_line "$(alias_role --swap-role --scope project --cwd "$ALIAS_DIR")" "source: project:$REAL_DIR" "canonical swap"
+assert_eq "$(grep '^project' "$ALIAS_FILE")" "$(printf 'project\t%s\tcodex-lead' "$REAL_DIR")" "swap removes duplicates"
+assert_line "$(alias_role --clear-role --cwd "$REAL_DIR")" "profile: standard" "physical clear removes alias"
+alias_role --set-role supervisor --scope project --cwd "$REAL_DIR/missing/./child" >/dev/null
+assert_line "$(alias_role --get-role --cwd "$ALIAS_DIR/missing/child")" "source: project:$REAL_DIR/missing/child" "match missing suffix"
+alias_role --clear-role --cwd "$ALIAS_DIR/missing/child" >/dev/null
+assert_not_contains "$(cat "$ALIAS_FILE")" "project" "clear through symlink"
+assert_line "$(CODEX_WORKER_ROLE=$' \tswapped\n' alias_role --get-role)" "profile: swapped" "trim env profile"
+assert_line "$(CODEX_WORKER_ROLE='   ' alias_role --get-role)" "source: global" "empty override is unset"
+bad_rc=0
+CODEX_WORKER_ROLE=' invalid ' alias_role --swap-role >/dev/null 2>&1 || bad_rc=$?
+assert_eq "$bad_rc" 2 "invalid environment blocks CLI mutation"
+assert_line "$(alias_role --get-role)" "revision: 9" "invalid override never changes revision"
+bad_rc=0
+CODEX_WORKER_STATE_DIR="$TMP_ROOT/"$'bad\177dir' /bin/bash "$WRAPPER" --get-role >/dev/null 2>&1 || bad_rc=$?
+assert_eq "$bad_rc" 2 "reject internal control byte in state directory"
+assert_line "$(CODEX_WORKER_STATE_DIR=' off ' CODEX_WORKER_ROLES_FILE="$ALIAS_FILE" /bin/bash "$WRAPPER" --get-role)" \
+  "source: default" "trim disabled state"
+assert_line "$(CODEX_WORKER_STATE_DIR="$TMP_ROOT/unused" CODEX_WORKER_ROLES_FILE=' none ' /bin/bash "$WRAPPER" --get-role)" \
+  "source: default" "trim disabled roles"
+(cd "$ALIAS_DIR" && CODEX_WORKER_STATE_DIR=' ./runs/. ' /bin/bash "$WRAPPER" --set-role swapped >/dev/null)
+assert_contains "$(cat "$REAL_DIR/roles.v1.tsv")" $'global\tswapped' "state sibling uses normalized parent"
+for byte in '\001' '\037' '\177' '\000'; do
+  printf 'version\t1\nrevision\t1\nglobal\tstandard\nproject\t/bad%bkey\tswapped\n' "$byte" > "$ALIAS_FILE"
+  bad_rc=0
+  alias_role --swap-role >/dev/null 2>&1 || bad_rc=$?
+  assert_eq "$bad_rc" 2 "reject control byte $byte on disk"
+done
+printf 'version\t1\nrevision\t9\nglobal\tstandard\n' > "$ALIAS_FILE"
+mkdir "$ALIAS_FILE.lock"
+touch -t 200001010000 "$ALIAS_FILE.lock/pid-99999999" "$ALIAS_FILE.lock"
+assert_line "$(alias_role --swap-role)" "revision: 10" "Bash recovers a dead lock"
+assert_eq "$(echo "$ALIAS_FILE.lock"*)" "$ALIAS_FILE.lock*" "no lock or staging directory left"
+
+# 15. The override is frozen in state and never changes the role file.
+ROLE_RUNS="$TMP_ROOT/role-runs"
+ROLE_OUT="$(PATH="$FAKE_BIN:$PATH" MOCK_CODEX_ARGS_FILE="$TMP_ROOT/frontend.args" \
+  CODEX_WORKER_STATE_DIR="$ROLE_RUNS" CODEX_WORKER_ROLES_FILE="$ROLE_FILE" CODEX_WORKER_ROLE=standard \
+  CODEX_WORKER_PRESETS_FILE="$PRESETS_FILE" bash "$WRAPPER" --cwd "$ROLE_REPO" --role supervisor \
+    --stage frontend --prompt "Frontend")"
+assert_line "$ROLE_OUT" "role: supervisor (cli)" "CLI beats env and project"
+assert_adjacent_args "$TMP_ROOT/frontend.args" -m frontend-model "frontend preset reaches mock Codex"
+assert_contains "$(cat "$ROLE_RUNS"/*.json)" '"role": "supervisor"' "run role frozen"
+assert_contains "$(cat "$ROLE_RUNS"/*.json)" '"roleSource": "cli"' "run role source frozen"
+assert_eq "$(cat "$ROLE_FILE")" "$BEFORE_ROLE" "per-run role never persists"
+role_cli --set-role standard >/dev/null
+role_cli --set-role codex-lead --scope project --cwd "$ROLE_REPO" >/dev/null
+ROLE_SESSION=11111111-2222-3333-4444-555555555555
+printf '{"sessionId":"%s","role":"swapped"}\n' "$ROLE_SESSION" > "$ROLE_RUNS/older.json"
+touch -t 200001010000 "$ROLE_RUNS/older.json"
+printf '{"sessionId":"%s","role":"unknown"}\n' "$ROLE_SESSION" > "$ROLE_RUNS/invalid.json"
+printf '{"sessionId":"%s","role":""}\n' "$ROLE_SESSION" > "$ROLE_RUNS/empty.json"
+printf '{"sessionId":"unrelated","role":"swapped"}\n' > "$ROLE_RUNS/unrelated.json"
+resume_role() (
+  cd "$ROLE_REPO/src"
+  PATH="$FAKE_BIN:$PATH" MOCK_CODEX_ARGS_FILE="$TMP_ROOT/resume-role.args" \
+    CODEX_WORKER_STATE_DIR=" $ROLE_RUNS/. " CODEX_WORKER_ROLES_FILE="$ROLE_FILE" \
+    /bin/bash "$WRAPPER" --mode resume --session "$1" --prompt "Resume" "${@:2}"
+)
+assert_line "$(resume_role "$ROLE_SESSION" --cwd "$ROLE_REPO")" "role: supervisor (session:$ROLE_SESSION)" "resume with cwd restores frozen role"
+assert_line "$(CODEX_WORKER_ROLE=swapped resume_role "$ROLE_SESSION")" "role: supervisor (session:$ROLE_SESSION)" "resume without cwd preserves role over env"
+assert_contains "$(cat "$ROLE_RUNS"/*.json)" "\"roleSource\": \"session:$ROLE_SESSION\"" "resume records session provenance"
+assert_line "$(resume_role "$ROLE_SESSION" --role swapped)" "role: swapped (cli)" "explicit CLI overrides frozen role"
+printf '{"role":"codex-lead","sessionId":"%s"}\n' "$ROLE_SESSION" > "$ROLE_RUNS/newest.json"
+touch -t 203701010000 "$ROLE_RUNS/newest.json"
+assert_line "$(resume_role "$ROLE_SESSION")" "role: codex-lead (session:$ROLE_SESSION)" "newest matching compact state wins"
+assert_line "$(resume_role aaaaaaaa-2222-3333-4444-555555555555)" "role: standard (global)" "unknown resume does not infer caller project"
+assert_line "$(resume_role aaaaaaaa-2222-3333-4444-555555555555 --cwd "$ROLE_REPO")" "role: codex-lead (project:$ROLE_REPO)" "unknown resume with cwd falls back to project"
+assert_line "$(CODEX_WORKER_ROLE=swapped PATH="$FAKE_BIN:$PATH" MOCK_CODEX_ARGS_FILE="$TMP_ROOT/off.args" \
+  CODEX_WORKER_STATE_DIR=' off ' /bin/bash "$WRAPPER" --mode resume --session "$ROLE_SESSION" --prompt Resume)" \
+  "role: swapped (env)" "disabled state falls back to env"
 
 echo "Passed: $PASS, Failed: $FAIL"
 if [[ $FAIL -ne 0 ]]; then

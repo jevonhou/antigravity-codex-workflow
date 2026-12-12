@@ -5,7 +5,9 @@ import { fileURLToPath } from 'node:url';
 import {
   addProjectPresetOnDisk,
   clearFinishedRuns,
+  clearProjectRoleOnDisk,
   getPresetsSnapshot,
+  getRoleSnapshot,
   getRunDetail,
   listRuns,
   patchStageFieldOnDisk,
@@ -13,8 +15,12 @@ import {
   removeProjectPresetOnDisk,
   resetGlobalPresetsOnDisk,
   resolveStateDir,
+  roleEnvOverride,
+  ROLE_PROFILES,
   saveGlobalPresetsOnDisk,
+  setRoleOnDisk,
   stopRun,
+  swapRoleOnDisk,
   upsertProjectPresetOnDisk,
   writePresets,
   writeUiPrefs,
@@ -55,6 +61,7 @@ function buildToolsList() {
       inputSchema: {
         type: 'object',
         properties: {
+          cwd: { type: 'string', description: 'Directory for effective role lookup.' },
           limit: {
             type: 'integer',
             minimum: 1,
@@ -83,6 +90,7 @@ function buildToolsList() {
       inputSchema: {
         type: 'object',
         properties: {
+          cwd: { type: 'string', description: 'Directory for effective role lookup.' },
           limit: {
             type: 'integer',
             minimum: 1,
@@ -154,6 +162,40 @@ function buildToolsList() {
           visibility: ['app'],
         },
       },
+    },
+    {
+      name: 'codex_monitor_get_role',
+      title: 'Get Codex Worker role',
+      description: 'Read the role settings and effective role for an optional working directory.',
+      inputSchema: {
+        type: 'object',
+        properties: { cwd: { type: 'string' } },
+        additionalProperties: false,
+      },
+      _meta: { ui: { visibility: ['app'] } },
+    },
+    {
+      name: 'codex_monitor_set_role',
+      title: 'Update Codex Worker role',
+      description: 'Set or swap a role, or clear a project override.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          scope: { enum: ['global', 'project'] },
+          projectPath: { type: 'string', pattern: '^/' },
+          profile: { enum: ROLE_PROFILES },
+          swap: { const: true },
+          clearProject: { const: true },
+          expectedRevision: { type: 'integer', minimum: 0 },
+        },
+        required: ['scope'],
+        oneOf: [{ required: ['profile'] }, { required: ['swap'] }, { required: ['clearProject'] }],
+        if: { properties: { scope: { const: 'project' } } },
+        then: { required: ['projectPath'] },
+        else: { not: { anyOf: [{ required: ['projectPath'] }, { required: ['clearProject'] }] } },
+        additionalProperties: false,
+      },
+      _meta: { ui: { visibility: ['app'] } },
     },
     {
       name: 'codex_monitor_get_presets',
@@ -332,6 +374,20 @@ function savePresets(stateDir, args, env) {
   }
 }
 
+function saveRole(stateDir, args, env) {
+  roleEnvOverride(env);
+  const actions = ['profile', 'swap', 'clearProject'].filter((key) => Object.hasOwn(args, key));
+  if (actions.length !== 1 || Object.keys(args).some((key) =>
+    !['scope', 'projectPath', 'expectedRevision', ...actions].includes(key))) {
+    throw new Error('Specify exactly one role operation');
+  }
+  if (actions[0] === 'profile') return setRoleOnDisk(stateDir, args, env);
+  if (args[actions[0]] !== true) throw new Error(`${actions[0]} must be true`);
+  return actions[0] === 'swap'
+    ? swapRoleOnDisk(stateDir, args, env)
+    : clearProjectRoleOnDisk(stateDir, args, env);
+}
+
 function formatSummaryLine(snapshot) {
   const { counts } = snapshot;
   if (counts.total === 0) {
@@ -432,7 +488,7 @@ export function handleRequest(request, env = process.env) {
       const stateDir = resolveStateDir(env);
 
       if (name === 'open_codex_monitor' || name === 'codex_monitor_list_runs') {
-        const snapshot = listRuns(stateDir, { limit: args.limit, env });
+        const snapshot = listRuns(stateDir, { limit: args.limit, cwd: args.cwd }, env);
         return ok({
           content: [{ type: 'text', text: formatSummaryLine(snapshot) }],
           structuredContent: snapshot,
@@ -462,7 +518,7 @@ export function handleRequest(request, env = process.env) {
 
       if (name === 'codex_monitor_clear_history') {
         const cleared = clearFinishedRuns(stateDir);
-        const snapshot = listRuns(stateDir, { env });
+        const snapshot = listRuns(stateDir, {}, env);
         return ok({
           content: [
             {
@@ -488,6 +544,47 @@ export function handleRequest(request, env = process.env) {
           content: [{ type: 'text', text: `Monitor locale set to ${prefs.locale}.` }],
           structuredContent: { prefs },
         });
+      }
+
+      if (name === 'codex_monitor_get_role' || name === 'codex_monitor_set_role') {
+        try {
+          if (name === 'codex_monitor_get_role') {
+            if (Object.keys(args).some((key) => key !== 'cwd' || typeof args.cwd !== 'string')) {
+              throw new Error('Expected an optional cwd string');
+            }
+            const role = getRoleSnapshot(stateDir, args, env);
+            if (role.status === 'error') {
+              return ok({
+                isError: true,
+                content: [{ type: 'text', text: role.errorMessage }],
+                structuredContent: role,
+              });
+            }
+            return ok({
+              content: [{ type: 'text', text: `Role: ${role.effective.profile} (${role.effective.source})` }],
+              structuredContent: role,
+            });
+          }
+          const saved = saveRole(stateDir, args, env);
+          const role = getRoleSnapshot(stateDir, { cwd: args.projectPath }, env);
+          if (saved.conflict) {
+            return ok({
+              isError: true,
+              content: [{ type: 'text', text: 'Role settings changed. Review the latest revision and retry.' }],
+              structuredContent: { conflict: true, currentRevision: role.revision, role },
+            });
+          }
+          return ok({
+            content: [{ type: 'text', text: 'Saved Codex Worker role settings.' }],
+            structuredContent: { conflict: false, changed: true, role },
+          });
+        } catch (err) {
+          return ok({
+            isError: true,
+            content: [{ type: 'text', text: err.message }],
+            structuredContent: { error: 'invalid_role', message: err.message },
+          });
+        }
       }
 
       if (name === 'codex_monitor_get_presets') {
@@ -518,7 +615,7 @@ export function handleRequest(request, env = process.env) {
       if (name === 'codex_monitor_stop_run') {
         const runId = typeof args.runId === 'string' ? args.runId : '';
         const res = stopRun(stateDir, runId);
-        const snapshot = listRuns(stateDir, { env });
+        const snapshot = listRuns(stateDir, {}, env);
         if (!res.stopped) {
           return ok({
             isError: true,

@@ -16,6 +16,18 @@ EFFORT_CLI_SET=0
 STAGE=""
 EFFECTIVE_STAGE=""
 PRESET_SOURCE=""
+ROLE_ACTION=""
+ROLE_SCOPE=""
+ROLE_VALUE=""
+ROLE=""
+ROLE_SOURCE=""
+ROLE_PROJECT=""
+ROLE_FILE=""
+ROLE_TMP=""
+ROLE_GLOBAL=""
+ROLE_REVISION=0
+ROLE_DIRS=()
+ROLE_VALUES=()
 SANDBOX="workspace-write"
 SANDBOX_SET=0
 WORKTREE=0
@@ -131,27 +143,40 @@ except Exception:
 }
 
 is_disabled_flag() {
-  local lower=""
-  lower="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
-  case "$lower" in
-    ""|off|none|0) return 0 ;;
+  case "$1" in
+    ""|[Oo][Ff][Ff]|[Nn][Oo][Nn][Ee]|0) return 0 ;;
     *) return 1 ;;
   esac
 }
 
+trim_env() {
+  local value="$1"
+  value="${value#"${value%%[![:space:]]*}"}"
+  printf '%s' "${value%"${value##*[![:space:]]}"}"
+}
+
+check_role_path() {
+  local LC_ALL=C
+  [[ "$1" != *[[:cntrl:]]* ]] || role_error "invalid control character in ${2:-role project path}"
+}
+
 resolve_state_root_dir() {
-  local requested_dir=""
+  local requested_dir="" xdg="" home=""
   if [[ "${CODEX_WORKER_STATE_DIR+x}" == "x" ]]; then
-    requested_dir="$CODEX_WORKER_STATE_DIR"
-  elif [[ -n "${XDG_STATE_HOME:-}" ]]; then
-    requested_dir="${XDG_STATE_HOME%/}/codex-worker/runs"
-  elif [[ -n "${HOME:-}" ]]; then
-    requested_dir="${HOME%/}/.local/state/codex-worker/runs"
+    requested_dir="$(trim_env "$CODEX_WORKER_STATE_DIR")"
+  else
+    xdg="$(trim_env "${XDG_STATE_HOME:-}")"
+    home="$(trim_env "${HOME:-}")"
+    if [[ -n "$xdg" ]]; then
+      requested_dir="${xdg%/}/codex-worker/runs"
+    elif [[ -n "$home" ]]; then
+      requested_dir="${home%/}/.local/state/codex-worker/runs"
+    fi
   fi
   if is_disabled_flag "$requested_dir"; then
-    return 1
+    return 0
   fi
-  printf '%s\n' "$requested_dir"
+  normalize_role_path "$(to_abs_raw "$requested_dir")"
 }
 
 resolve_presets_file_path() {
@@ -162,10 +187,8 @@ resolve_presets_file_path() {
     printf '%s\n' "$CODEX_WORKER_PRESETS_FILE"
     return 0
   fi
-  local runs_dir=""
-  runs_dir="$(resolve_state_root_dir 2>/dev/null || true)"
-  [[ -n "$runs_dir" ]] || return 1
-  printf '%s/presets.json\n' "$(dirname -- "$runs_dir")"
+  [[ -n "$STATE_DIR" ]] || return 1
+  printf '%s/presets.json\n' "${STATE_DIR%/*}"
 }
 
 resolve_git_main_root() {
@@ -185,6 +208,270 @@ resolve_git_main_root() {
   fi
 }
 
+role_error() {
+  printf 'error: %s\n' "$1" >&2
+  exit 2
+}
+
+validate_role() {
+  case "$1" in
+    standard|swapped|supervisor|codex-lead) ;;
+    *) role_error "invalid role profile (expected standard|swapped|supervisor|codex-lead)" ;;
+  esac
+}
+
+# State records are flat JSON written by write_state_file. Match whole fields only,
+# so escaped quotes in a prompt or label cannot supply a role or session.
+restore_session_role() {
+  local LC_ALL=C file data newest=""
+  local object_re='^[[:space:]]*\{.*\}[[:space:]]*$'
+  local session_re='[{,][[:space:]]*"sessionId"[[:space:]]*:[[:space:]]*"([0-9a-fA-F-]+)"[[:space:]]*[,}]'
+  local role_re='[{,][[:space:]]*"role"[[:space:]]*:[[:space:]]*"(standard|swapped|supervisor|codex-lead)"[[:space:]]*[,}]'
+  [[ -d "$STATE_DIR" ]] || return 0
+  for file in "$STATE_DIR"/*.json; do
+    [[ -f "$file" && ! -L "$file" && -r "$file" ]] || continue
+    [[ -z "$newest" || ! "$newest" -nt "$file" ]] || continue
+    if IFS= read -r -d '' data < "$file"; then continue; fi
+    [[ "$data" =~ $object_re ]] || continue
+    [[ "$data" =~ $session_re && "${BASH_REMATCH[1]}" == "$SESSION_ID" ]] || continue
+    [[ "$data" =~ $role_re ]] || continue
+    # macOS Bash 3.2 compares whole seconds only. Resolve close writes with
+    # BSD stat when available, otherwise break ties by the sorted run IDs.
+    if [[ -n "$newest" && ! "$file" -nt "$newest" && "$OSTYPE" == darwin* ]] &&
+       [[ "$(stat -f %Fm "$file" 2>/dev/null)" < "$(stat -f %Fm "$newest" 2>/dev/null)" ]]; then
+      continue
+    fi
+    ROLE="${BASH_REMATCH[1]}"
+    ROLE_SOURCE="session:$SESSION_ID"
+    newest="$file"
+  done
+}
+
+# Follow symlinks before folding the missing suffix, including deleted checkouts.
+normalize_role_path() {
+  local dir="$1" part result="" rest=""
+  [[ "$dir" == /* ]] || role_error "invalid role project path"
+  check_role_path "$dir"
+  while [[ -n "$dir" ]]; do
+    if [[ -d "$dir" ]] && result="$(resolve_existing_dir "$dir")"; then
+      check_role_path "$result"
+      result="${result%/}"
+      break
+    fi
+    rest="/${dir##*/}$rest"
+    dir="${dir%/*}"
+  done
+  while [[ -n "$rest" ]]; do
+    part="${rest%%/*}"
+    if [[ "$rest" == */* ]]; then rest="${rest#*/}"; else rest=""; fi
+    case "$part" in
+      ''|.) ;;
+      ..) result="${result%/*}" ;;
+      *) result="$result/$part" ;;
+    esac
+  done
+  printf '%s' "${result:-/}"
+}
+
+resolve_role_file() {
+  [[ -n "$STATE_DIR" ]] || return 0
+  if [[ "${CODEX_WORKER_ROLES_FILE+x}" == x ]]; then
+    ROLE_FILE="$(trim_env "$CODEX_WORKER_ROLES_FILE")"
+  else
+    ROLE_FILE="${STATE_DIR%/*}/roles.v1.tsv"
+  fi
+  if is_disabled_flag "$ROLE_FILE"; then ROLE_FILE=""; return 0; fi
+  ROLE_FILE="$(normalize_role_path "$(to_abs_raw "$ROLE_FILE")")"
+}
+
+read_roles() {
+  local LC_ALL=C line key value data="" n=0 i found
+  [[ -e "$ROLE_FILE" ]] || return 0
+  [[ -f "$ROLE_FILE" ]] || role_error "expected a role file"
+  # read -d '' stops only on NUL. Parse the same snapshot, even if a writer
+  # replaces the file while we are reading it.
+  [[ -r "$ROLE_FILE" ]] || role_error "cannot read role file"
+  if IFS= read -r -d '' data < "$ROLE_FILE"; then role_error "invalid NUL byte in roles.v1.tsv"; fi
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    n=$((n + 1))
+    case "$n:$line" in
+      1:$'version\t1') ;;
+      2:$'revision\t'*)
+        value="${line#*$'\t'}"
+        [[ "$value" =~ ^[0-9]+$ ]] || role_error "invalid role revision"
+        value="${value#"${value%%[!0]*}"}"
+        [[ ${#value} -le 16 && "${value:-0}" -le 9007199254740991 ]] || role_error "invalid role revision"
+        ROLE_REVISION="${value:-0}" ;;
+      3:$'global\t'*)
+        ROLE_GLOBAL="${line#*$'\t'}"
+        validate_role "$ROLE_GLOBAL" ;;
+      *:$'project\t'*)
+        [[ "$n" -gt 3 ]] || role_error "invalid roles.v1.tsv header"
+        value="${line#*$'\t'}"
+        key="$(normalize_role_path "${value%$'\t'*}")"
+        value="${value##*$'\t'}"
+        validate_role "$value"
+        found=0
+        for ((i=0; i<${#ROLE_DIRS[@]}; i++)); do
+          if [[ "${ROLE_DIRS[i]}" == "$key" ]]; then
+            ROLE_VALUES[i]="$value"
+            found=1
+            break
+          fi
+        done
+        if [[ "$found" -eq 0 ]]; then
+          ROLE_DIRS+=("$key")
+          ROLE_VALUES+=("$value")
+        fi ;;
+      *) role_error "invalid roles.v1.tsv row" ;;
+    esac
+  done <<< "${data%$'\n'}"
+  [[ "$n" -ge 3 ]] || role_error "invalid roles.v1.tsv header"
+}
+
+match_role_project() {
+  local target="$1" key i
+  for ((i=0; i<${#ROLE_DIRS[@]}; i++)); do
+    key="${ROLE_DIRS[i]}"
+    [[ -n "$key" ]] || continue
+    if [[ "$target" == "$key" || "$target" == "${key%/}/"* ]] && [[ ${#key} -ge ${#ROLE_PROJECT} ]]; then
+      ROLE_PROJECT="$key"
+      ROLE="${ROLE_VALUES[i]}"
+      ROLE_SOURCE="project:$key"
+    fi
+  done
+}
+
+resolve_disk_role() {
+  local target="$1"
+  ROLE_PROJECT=""
+  ROLE="${ROLE_GLOBAL:-standard}"
+  ROLE_SOURCE=default
+  if [[ -n "$ROLE_GLOBAL" ]]; then ROLE_SOURCE=global; fi
+  if [[ -n "$target" && ${#ROLE_DIRS[@]} -gt 0 ]]; then
+    match_role_project "$target"
+    if [[ -z "$ROLE_PROJECT" ]]; then match_role_project "$(resolve_git_main_root "$target")"; fi
+  fi
+}
+
+# BSD and GNU stat use different flags.
+role_lock_stale() {
+  local stamp
+  stamp="$(stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null)" || return 1
+  (( $(date +%s) - stamp > 10 ))
+}
+
+cleanup_role_lock() {
+  if [[ -n "$ROLE_TMP" ]]; then rm -f -- "$ROLE_TMP"; fi
+  # Remove only our marker. A new nonempty lock is safe from rmdir.
+  if [[ -f "$ROLE_LOCK/pid-$$" ]]; then
+    rm -f -- "$ROLE_LOCK/pid-$$"
+    rmdir -- "$ROLE_LOCK" 2>/dev/null || true
+  fi
+  rm -f -- "$ROLE_CANDIDATE/pid-$$"
+  rmdir -- "$ROLE_CANDIDATE" "$ROLE_STAGE" 2>/dev/null || true
+}
+
+acquire_role_lock() {
+  local lock="$1" entry pid attempt=0
+  ROLE_LOCK="$lock"
+  ROLE_STAGE="$(mktemp -d "$lock.$$.XXXXXX")"
+  ROLE_CANDIDATE="$ROLE_STAGE/${lock##*/}"
+  trap cleanup_role_lock EXIT
+  mkdir -- "$ROLE_CANDIDATE"
+  : > "$ROLE_CANDIDATE/pid-$$"
+  # Give mv the PARENT, never the lock. The candidate already has the final
+  # basename, so mv calls rename(candidate, lock) even under contention.
+  until mv -f -- "$ROLE_CANDIDATE" "${lock%/*}/" 2>/dev/null; do
+    if [[ -d "$lock" && ! -L "$lock" ]] && role_lock_stale "$lock"; then
+      for entry in "$lock"/pid-*; do
+        [[ -f "$entry" ]] && role_lock_stale "$entry" || continue
+        pid="${entry##*/pid-}"
+        [[ "$pid" =~ ^[0-9]+$ ]] || continue
+        if kill -0 "$pid" 2>/dev/null; then continue; fi
+        rm -f -- "$entry"
+      done
+    fi
+    attempt=$((attempt + 1))
+    [[ "$attempt" -lt 100 ]] || role_error "timed out waiting for roles lock"
+    sleep 0.02
+  done
+}
+
+write_role() {
+  local key="" i
+  if [[ "$ROLE_SCOPE" == project ]]; then
+    key="$LOOKUP_CWD"
+    if [[ "$CWD_SET" -eq 0 ]]; then
+      key="$(git -C "$CWD" rev-parse --show-toplevel 2>/dev/null || pwd -P)"
+    fi
+    key="$(normalize_role_path "$key")"
+  fi
+  # Swap the persisted role, independent of temporary environment overrides.
+  if [[ "$ROLE_ACTION" == --swap-role ]]; then
+    resolve_disk_role "$key"
+    case "$ROLE" in
+      standard) ROLE_VALUE=swapped ;;
+      swapped) ROLE_VALUE=standard ;;
+      supervisor) ROLE_VALUE=codex-lead ;;
+      codex-lead) ROLE_VALUE=supervisor ;;
+    esac
+  fi
+  [[ "$ROLE_REVISION" -lt 9007199254740991 ]] || role_error "role revision limit reached"
+  ROLE_REVISION=$((ROLE_REVISION + 1))
+  if [[ -z "$key" ]]; then
+    ROLE_GLOBAL="$ROLE_VALUE"
+  else
+    for ((i=0; i<${#ROLE_DIRS[@]}; i++)); do
+      if [[ "${ROLE_DIRS[i]}" == "$key" ]]; then ROLE_DIRS[i]=""; fi
+    done
+    if [[ -n "$ROLE_VALUE" ]]; then
+      ROLE_DIRS+=("$key")
+      ROLE_VALUES+=("$ROLE_VALUE")
+    fi
+  fi
+  ROLE_GLOBAL="${ROLE_GLOBAL:-standard}"
+  ROLE_TMP="$(mktemp "$ROLE_FILE.tmp.XXXXXX")"
+  {
+    printf 'version\t1\nrevision\t%s\nglobal\t%s\n' "$ROLE_REVISION" "$ROLE_GLOBAL"
+    for ((i=0; i<${#ROLE_DIRS[@]}; i++)); do
+      if [[ -n "${ROLE_DIRS[i]}" ]]; then
+        printf 'project\t%s\t%s\n' "${ROLE_DIRS[i]}" "${ROLE_VALUES[i]}"
+      fi
+    done
+  } > "$ROLE_TMP"
+  mv -f -- "$ROLE_TMP" "$ROLE_FILE"
+}
+
+role_command() {
+  resolve_role_file
+  case "$ROLE_SCOPE" in
+    ''|global|project) ;;
+    *) role_error "expected --scope global|project" ;;
+  esac
+  if [[ "$ROLE_ACTION" != --get-role ]]; then
+    if [[ "$ROLE_ACTION" == --clear-role ]]; then
+      [[ "$ROLE_SCOPE" != global ]] || role_error "--clear-role requires project scope"
+      ROLE_SCOPE=project
+    fi
+    if [[ "$ROLE_ACTION" == --set-role ]]; then validate_role "$ROLE_VALUE"; fi
+    umask 077
+    [[ -n "$ROLE_FILE" ]] || role_error "role storage is disabled"
+    mkdir -p -- "$(dirname -- "$ROLE_FILE")"
+    acquire_role_lock "$ROLE_FILE.lock"
+  fi
+  read_roles
+  if [[ "$ROLE_ACTION" != --get-role ]]; then write_role; fi
+  if [[ -n "${CODEX_WORKER_ROLE:-}" ]]; then
+    ROLE="$CODEX_WORKER_ROLE"
+    ROLE_SOURCE=env
+    ROLE_PROJECT=""
+  else
+    resolve_disk_role "$LOOKUP_CWD"
+  fi
+  printf 'profile: %s\nsource: %s\nprojectPath: %s\nrevision: %s\n' "$ROLE" "$ROLE_SOURCE" "$ROLE_PROJECT" "$ROLE_REVISION"
+}
+
 apply_stage_presets() {
   EFFECTIVE_STAGE="$STAGE"
   if [[ -z "$EFFECTIVE_STAGE" ]]; then
@@ -202,14 +489,9 @@ apply_stage_presets() {
   fi
 
   if [[ -n "$presets_file" && -f "$presets_file" && ( "$MODEL_CLI_SET" -eq 0 || "$EFFORT_CLI_SET" -eq 0 ) ]]; then
-    local lookup_cwd="$CWD"
-    local git_main_root=""
-    # When resuming without an explicit --cwd, do not guess project presets from caller directory.
-    if [[ "$MODE" == "resume" && "$CWD_SET" -eq 0 ]]; then
-      lookup_cwd=""
-    else
-      git_main_root="$(resolve_git_main_root "$CWD")"
-    fi
+    local lookup_cwd="$LOOKUP_CWD"
+    local git_main_root
+    git_main_root="$(resolve_git_main_root "$lookup_cwd")"
     local lookup_out=""
     if command -v node >/dev/null 2>&1; then
       lookup_out="$(node -e '
@@ -339,8 +621,7 @@ except Exception:
 }
 
 init_state_tracking() {
-  local requested_dir=""
-  requested_dir="$(resolve_state_root_dir 2>/dev/null || true)"
+  local requested_dir="$STATE_DIR"
   if [[ -z "$requested_dir" ]]; then
     STATE_ENABLED=0
     return 0
@@ -443,6 +724,8 @@ write_state_file() {
     printf '  "conversationTitle": "%s",\n' "$(json_escape "$CONVERSATION_TITLE")"
     printf '  "mode": "%s",\n' "$(json_escape "$MODE")"
     printf '  "stage": "%s",\n' "$(json_escape "$EFFECTIVE_STAGE")"
+    printf '  "role": "%s",\n' "$ROLE"
+    printf '  "roleSource": "%s",\n' "$(json_escape "$ROLE_SOURCE")"
     printf '  "presetSource": "%s",\n' "$(json_escape "$PRESET_SOURCE")"
     printf '  "model": "%s",\n' "$(json_escape "$MODEL")"
     printf '  "effort": "%s",\n' "$(json_escape "$EFFORT")"
@@ -508,6 +791,7 @@ emit_report() {
 
   echo "status: $status_label (exit $exit_code)"
   echo "mode: $MODE"
+  printf 'role: %s (%s)\n' "$ROLE" "$ROLE_SOURCE"
   [[ -n "$PRESET_SOURCE" ]] && echo "preset: $PRESET_SOURCE"
   echo "cwd: $report_cwd"
   [[ -n "$extracted_session" ]] && echo "session_id: $extracted_session"
@@ -549,7 +833,9 @@ live_child_pids() {
   if ! processes="$(ps -A -o pid= -o ppid= -o pgid= -o stat= 2>/dev/null)"; then
     # Some sandboxes block ps. Keep polling the group or the known positive PIDs.
     if [[ "$CHILD_ISOLATED" -eq 1 ]]; then
-      printf '%s\n' "$CHILD_PID"
+      if kill -0 -- "-$CHILD_PID" 2>/dev/null || kill -0 "$CHILD_PID" 2>/dev/null; then
+        printf '%s\n' "$CHILD_PID"
+      fi
     else
       for pid in ${tracked:-$CHILD_PID}; do
         if kill -0 "$pid" 2>/dev/null; then printf '%s\n' "$pid"; fi
@@ -654,7 +940,14 @@ extracts session_id and token usage, and prints only the clean final report (-o)
 Options:
   --mode <exec|resume|review>   Execution mode (default: exec)
   --stage <name>                Optional workflow stage for preset lookup:
-                                plan | backend | review | trim | imagegen
+                                plan | frontend | backend | review | trim | imagegen
+  --role <profile>              Override role for this run only (standard, swapped,
+                                supervisor, codex-lead)
+  --get-role                    Show the effective role and disk revision
+  --set-role <profile>          Persist a role
+  --swap-role                   Swap standard/swapped or supervisor/codex-lead
+  --clear-role                  Remove the project override
+  --scope <global|project>      Target for set/swap (default: global)
   --cwd <dir>                   Working directory (default: current directory;
                                 in resume mode, omit to keep the session's original cwd)
   --model <name>                Optional model override (defaults to $CODEX_WORKER_MODEL
@@ -741,6 +1034,16 @@ toml_escape_string() {
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --mode) MODE="${2:?missing value for --mode}"; shift 2 ;;
+    --get-role|--set-role|--swap-role|--clear-role)
+      [[ -z "$ROLE_ACTION" ]] || role_error "specify only one role operation"
+      ROLE_ACTION="$1"
+      if [[ "$1" == --set-role ]]; then
+        ROLE_VALUE="${2:?missing value for --set-role}"
+        shift
+      fi
+      shift ;;
+    --scope) ROLE_SCOPE="${2:?missing value for --scope}"; shift 2 ;;
+    --role) ROLE="${2:?missing value for --role}"; shift 2 ;;
     --stage) STAGE="${2:?missing value for --stage}"; shift 2 ;;
     --cwd) CWD="${2:?missing value for --cwd}"; CWD_SET=1; shift 2 ;;
     --model) MODEL="${2:?missing value for --model}"; MODEL_CLI_SET=1; shift 2 ;;
@@ -793,6 +1096,51 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+check_role_path "$CWD" --cwd
+if [[ "$CWD_SET" -eq 1 ]]; then
+  CWD_ABS="$(to_abs_raw "$CWD")"
+  if [[ -n "$ROLE_ACTION" ]]; then
+    CWD="$(normalize_role_path "$CWD_ABS")"
+  elif [[ ! -d "$CWD_ABS" ]]; then
+    echo "error: --cwd directory does not exist: $CWD" >&2
+    exit 2
+  else
+    CWD="$(resolve_existing_dir "$CWD_ABS")"
+  fi
+else
+  CWD="$(pwd -P)"
+fi
+check_role_path "$CWD" --cwd
+
+# Resume without --cwd belongs to the saved session, not the caller's project.
+LOOKUP_CWD="$CWD"
+if [[ "$MODE" == resume && "$CWD_SET" -eq 0 ]]; then LOOKUP_CWD=""; fi
+
+STATE_DIR="$(resolve_state_root_dir)"
+CODEX_WORKER_ROLE="$(trim_env "${CODEX_WORKER_ROLE:-}")"
+if [[ -n "$ROLE" ]]; then
+  [[ -z "$ROLE_ACTION" ]] || role_error "--role is only valid for a run"
+  validate_role "$ROLE"
+  ROLE_SOURCE=cli
+elif [[ "$MODE" == resume && -n "$SESSION_ID" && -z "$ROLE_ACTION" ]]; then
+  restore_session_role
+fi
+if [[ -z "$ROLE" && -n "$CODEX_WORKER_ROLE" ]]; then
+  validate_role "$CODEX_WORKER_ROLE"
+  ROLE="$CODEX_WORKER_ROLE"
+  ROLE_SOURCE=env
+fi
+if [[ -n "$ROLE_ACTION" ]]; then
+  role_command
+  exit 0
+fi
+[[ -z "$ROLE_SCOPE" ]] || role_error "--scope requires a role operation"
+if [[ -z "$ROLE" ]]; then
+  resolve_role_file
+  read_roles
+  resolve_disk_role "$LOOKUP_CWD"
+fi
+
 if ! command -v codex >/dev/null 2>&1; then
   echo "error: codex CLI not found in PATH" >&2
   exit 127
@@ -808,9 +1156,9 @@ esac
 
 if [[ -n "$STAGE" ]]; then
   case "$STAGE" in
-    plan|backend|review|trim|imagegen) ;;
+    plan|frontend|backend|review|trim|imagegen) ;;
     *)
-      echo "error: unsupported --stage '$STAGE' (expected plan|backend|review|trim|imagegen)" >&2
+      echo "error: unsupported --stage '$STAGE' (expected plan|frontend|backend|review|trim|imagegen)" >&2
       exit 2
       ;;
   esac
@@ -851,17 +1199,6 @@ if [[ "$TERM_GRACE_MS" == *[!0123456789]* || "${#TERM_GRACE_MS}" -gt 10 ]] ||
   exit 2
 fi
 printf -v TERM_GRACE_SECONDS '%d.%03d' "$((TERM_GRACE_MS / 1000))" "$((TERM_GRACE_MS % 1000))"
-
-if [[ "$CWD_SET" -eq 1 ]]; then
-  CWD_ABS="$(to_abs_raw "$CWD")"
-  if [[ ! -d "$CWD_ABS" ]]; then
-    echo "error: --cwd directory does not exist: $CWD" >&2
-    exit 2
-  fi
-  CWD="$(resolve_existing_dir "$CWD_ABS")"
-else
-  CWD="$(pwd -P)"
-fi
 
 apply_stage_presets
 

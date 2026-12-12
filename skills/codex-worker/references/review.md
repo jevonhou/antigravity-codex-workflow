@@ -57,10 +57,12 @@ End with an explicit verdict line: `SIGN-OFF: PASS (0 P0, 0 P1)` or `SIGN-OFF: B
    - **Confirmed Real Bug** — reproducible in source/runtime; fix if edits are authorized (if the user requested a read-only review only, present the verified findings and wait for approval before modifying files).
    - **External / Environment Dependency** — e.g., missing signing cert or external service; report clearly, do not fake a fix.
    - **False Positive / Over-Defensive** — discard and note briefly if helpful.
-2. **Fix with clear ownership & zero file overlap when edits are authorized**:
-   - Under **Standard Split**, prefer delegating **backend, script, parser, state-machine, and logic-level review fixes** to Codex (either via a scoped fix turn or `--mode resume` on the implementation session) so boundary conditions are implemented rigidly without regressions; Antigravity owns frontend visual/CSS/copy fixes (or truly trivial 1–5 line typos) and keeps file lists strictly disjoint if editing concurrently.
-   - Under **Supervisor Mode** ([backend.md §4](./backend.md#4-supervisor-mode-quota-saving-full-delegation)), continue delegating all code, copy, and UI fixes to Codex (asking the user before making any direct CSS tweak).
-   - Antigravity inspects the resulting `git diff` and runs real build/test checks before sign-off.
+2. **Fix with clear ownership & zero file overlap when edits are authorized (per [roles.md](./roles.md))**:
+   - Under **`standard`**, prefer delegating **backend, script, parser, state-machine, and logic-level review fixes** to Codex (via a scoped fix turn or `--mode resume` on the implementation session) while Antigravity owns frontend visual/CSS/copy fixes (or trivial 1–5 line typos) with strictly disjoint file lists if editing concurrently.
+   - Under **`swapped`**, delegate confirmed **frontend/UI/visual review fixes** to Codex (`--stage frontend`, or `--mode resume` on its frontend session) while Antigravity owns backend/logic fixes and verifies rendered UI on the host.
+   - Under **`supervisor`** ([backend.md §4](./backend.md#4-supervisor-mode-quota-saving-full-delegation)), continue delegating all code, copy, and UI fixes to Codex (asking the user before making any direct CSS tweak).
+   - Under **`codex-lead`**, Antigravity implements all confirmed fixes directly, then runs a fresh read-only Codex re-check.
+   - In all modes, Antigravity inspects the resulting `git diff` and runs real build/test (and visual QA when UI changed) before sign-off.
 3. **Ratchet confirmed bugs into mechanical guards**:
    When fixing a confirmed bug or user-corrected mistake, block the entire bug class in the same change by priority:
    1. **Mechanical check** (type constraint, lint rule, or 1 focused guard test with an actionable error message)

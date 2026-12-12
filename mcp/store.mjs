@@ -7,7 +7,7 @@ import { parseCodexLog, readBoundedFile, readReportFile } from './log-parser.mjs
 const RUN_ID_RE = /^[A-Za-z0-9._-]+$/;
 const DEFAULT_LIMIT = 40;
 const VALID_LOCALES = new Set(['en', 'zh']);
-export const PRESET_STAGES = ['plan', 'backend', 'review', 'trim', 'imagegen'];
+export const PRESET_STAGES = ['plan', 'frontend', 'backend', 'review', 'trim', 'imagegen'];
 const VALID_EFFORTS = new Set(['', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
 const DEFAULT_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
 const DEFAULT_MODELS = ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.2-astra'];
@@ -69,6 +69,284 @@ export function resolvePresetsFile(stateDir, env = process.env) {
   }
   if (!stateDir) return '';
   return path.join(path.dirname(stateDir), 'presets.json');
+}
+
+const ROLE_SWAPS = { standard: 'swapped', swapped: 'standard', supervisor: 'codex-lead', 'codex-lead': 'supervisor' };
+export const ROLE_PROFILES = Object.keys(ROLE_SWAPS);
+
+function roleProfile(value) {
+  if (!ROLE_PROFILES.includes(value)) throw new Error('Invalid role profile');
+  return value;
+}
+
+export function swapRoleProfile(profile) {
+  return ROLE_SWAPS[roleProfile(profile)];
+}
+
+export function roleEnvOverride(env) {
+  const value = String(env.CODEX_WORKER_ROLE ?? '').trim();
+  return value ? roleProfile(value) : '';
+}
+
+const ROLE_CONTROL = /[\x00-\x1f\x7f]/;
+const disabledStorage = value => !value || /^(off|none|0)$/i.test(value);
+
+// Keep ".." intact until symlinks in the existing prefix have been followed.
+function physicalPath(value) {
+  let dir = path.isAbsolute(value) ? value : `${process.cwd()}/${value}`;
+  const tail = [];
+  while (true) {
+    try {
+      if (fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory()) {
+        return path.resolve(fs.realpathSync.native(dir), ...tail);
+      }
+    } catch (err) {
+      if (!['ENOENT', 'ENOTDIR', 'EACCES', 'ELOOP'].includes(err.code)) throw err;
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir) return path.resolve(value);
+    tail.unshift(path.basename(dir));
+    dir = parent;
+  }
+}
+
+function checkedPath(value) {
+  if (ROLE_CONTROL.test(value)) throw new Error('Path must not contain control characters');
+  const key = physicalPath(value);
+  if (ROLE_CONTROL.test(key)) throw new Error('Physical path must not contain control characters');
+  return key;
+}
+
+export function resolveRolesFile(stateDir, env = process.env) {
+  if (!stateDir || (Object.hasOwn(env, 'CODEX_WORKER_STATE_DIR') &&
+    disabledStorage(String(env.CODEX_WORKER_STATE_DIR ?? '').trim()))) return '';
+  if (!Object.hasOwn(env, 'CODEX_WORKER_ROLES_FILE')) {
+    return path.join(path.dirname(checkedPath(stateDir)), 'roles.v1.tsv');
+  }
+  const file = String(env.CODEX_WORKER_ROLES_FILE ?? '').trim();
+  if (disabledStorage(file)) return '';
+  return checkedPath(file);
+}
+
+function rolePath(value) {
+  if (typeof value !== 'string' || !path.isAbsolute(value)) {
+    throw new Error('Role project path must be absolute without control characters');
+  }
+  return checkedPath(value);
+}
+
+export function readRoles(stateDir, env = process.env) {
+  return readRolesFile(resolveRolesFile(stateDir, env));
+}
+
+function readRolesFile(file) {
+  const empty = { version: 1, revision: 0, global: '', projects: {} };
+  if (!file) return empty;
+  let data;
+  try {
+    data = fs.readFileSync(file, 'utf8');
+  } catch (err) {
+    if (err.code === 'ENOENT' || err.code === 'ENOTDIR') return empty;
+    throw err;
+  }
+  if (data.includes('\0')) throw new Error('Invalid NUL byte in roles.v1.tsv');
+  const [version, rev, global, ...rows] = data.replace(/\n$/, '').split('\n');
+  if (version !== 'version\t1' || !/^revision\t\d+$/.test(rev) || !global?.startsWith('global\t')) {
+    throw new Error('Invalid roles.v1.tsv header');
+  }
+  const revision = Number(rev.slice(9));
+  if (!Number.isSafeInteger(revision)) throw new Error('Invalid role revision');
+  const projects = {};
+  for (const row of rows) {
+    const fields = row.split('\t');
+    if (fields.length !== 3 || fields[0] !== 'project') throw new Error('Invalid role project row');
+    projects[rolePath(fields[1])] = roleProfile(fields[2]);
+  }
+  return { version: 1, revision, global: roleProfile(global.slice(7)), projects };
+}
+
+function matchRoleProject(projects, cwd) {
+  if (!cwd || !Object.keys(projects).length) return '';
+  function match(dir) {
+    while (!projects[dir] && dir !== path.dirname(dir)) dir = path.dirname(dir);
+    return projects[dir] ? dir : '';
+  }
+  const direct = match(cwd);
+  if (direct || !fs.existsSync(cwd)) return direct;
+  // As with presets, only fall back to the main checkout after exhausting local ancestors.
+  try {
+    const common = execFileSync('git', ['-C', cwd, 'rev-parse', '--git-common-dir'], {
+      encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 2000,
+    }).trimEnd();
+    if (path.basename(common) === '.git') {
+      return match(physicalPath(path.dirname(path.isAbsolute(common) ? common : `${cwd}/${common}`)));
+    }
+  } catch {
+    // Git is optional and cwd may be outside a checkout.
+  }
+  return '';
+}
+
+function persistedRole(roles, cwd) {
+  const projectPath = matchRoleProject(roles.projects, cwd);
+  return {
+    profile: roles.projects[projectPath] || roles.global || 'standard',
+    source: projectPath ? `project:${projectPath}` : roles.global ? 'global' : 'default',
+    projectPath,
+  };
+}
+
+function roleSummary(stateDir, presets, runs, env, cwd) {
+  let rolesFile = '';
+  let roles = { revision: 0, global: '', projects: {} };
+  let envOverride = '';
+  let errorMessage = '';
+  try {
+    rolesFile = resolveRolesFile(stateDir, env);
+    roles = readRolesFile(rolesFile);
+  } catch (err) {
+    errorMessage = err.message;
+  }
+  try {
+    envOverride = roleEnvOverride(env);
+  } catch (err) {
+    errorMessage ||= err.message;
+  }
+  const labels = new Map();
+  for (const key of Object.keys(roles.projects)) labels.set(key, path.basename(key) || key);
+  function addProject(dir, label, replace) {
+    if (typeof dir !== 'string' || !path.isAbsolute(dir) || ROLE_CONTROL.test(dir)) return;
+    const key = physicalPath(dir);
+    if (!ROLE_CONTROL.test(key) && (replace || !labels.has(key))) labels.set(key, label || key);
+  }
+  for (const [dir, entry] of Object.entries(presets.projects)) addProject(dir, entry.label, true);
+  for (const run of runs) addProject(run.cwd, run.projectName, false);
+  const global = roles.global || 'standard';
+  const globalSource = roles.global ? 'global' : 'default';
+  const target = cwd ? checkedPath(cwd) : '';
+  const targetPersisted = persistedRole(roles, target);
+  return {
+    status: errorMessage ? 'error' : rolesFile ? 'ok' : 'disabled',
+    errorMessage,
+    rolesFile,
+    revision: roles.revision,
+    global,
+    globalSource,
+    globalSwapTarget: swapRoleProfile(global),
+    envOverride,
+    projects: roles.projects,
+    targetPersisted,
+    effective: envOverride ? { profile: envOverride, source: 'env', projectPath: '' } : targetPersisted,
+    knownProjects: Array.from(labels, ([key, label]) => {
+      const { profile, source } = persistedRole(roles, key);
+      return {
+        path: key, label, role: roles.projects[key] || '',
+        persistedProfile: profile, persistedSource: source, swapTarget: swapRoleProfile(profile),
+        effectiveProfile: envOverride || profile, effectiveSource: envOverride ? 'env' : source,
+      };
+    }),
+  };
+}
+
+export function getRoleSnapshot(stateDir, { cwd = '' } = {}, env = process.env) {
+  const { runs } = readRunList(stateDir, { limit: 100 });
+  return roleSummary(stateDir, readPresets(stateDir, env), runs, env, cwd);
+}
+
+// Both writers publish a nonempty directory. rename cannot replace a live
+// owner, even when a different waiter just reclaimed the previous marker.
+function publishRoleLock(candidate, lock) {
+  const deadline = Date.now() + 2000;
+  const retry = new Int32Array(new SharedArrayBuffer(4));
+  while (true) {
+    try {
+      fs.renameSync(candidate, lock);
+      return;
+    } catch (err) {
+      if (!['EEXIST', 'ENOTEMPTY'].includes(err.code)) throw err;
+    }
+    try {
+      const stat = fs.lstatSync(lock);
+      if (!stat.isDirectory()) throw new Error('Expected a roles lock directory');
+      if (Date.now() - stat.mtimeMs > 10_000) {
+        for (const name of fs.readdirSync(lock)) {
+          const pid = /^pid-(\d+)$/.exec(name);
+          if (!pid || isProcessAlive(Number(pid[1]))) continue;
+          const entry = path.join(lock, name);
+          if (Date.now() - fs.lstatSync(entry).mtimeMs > 10_000) fs.unlinkSync(entry);
+        }
+      }
+    } catch (err) {
+      if (err.code !== 'ENOENT') throw err;
+    }
+    if (Date.now() >= deadline) throw new Error('Timed out waiting for roles lock');
+    Atomics.wait(retry, 0, 0, 10);
+  }
+}
+
+function mutateRole(stateDir, { scope, projectPath, expectedRevision }, env, update) {
+  roleEnvOverride(env);
+  const file = resolveRolesFile(stateDir, env);
+  if (!file) throw new Error('Role storage is disabled');
+  if (scope !== 'project' && scope !== 'global') throw new Error('Invalid role scope');
+  if (scope === 'global' && projectPath !== undefined) throw new Error('Global role forbids projectPath');
+  const key = scope === 'project' ? rolePath(projectPath) : '';
+  if (expectedRevision !== undefined && (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0)) {
+    throw new Error('Invalid expectedRevision');
+  }
+
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  const lock = `${file}.lock`;
+  const candidate = fs.mkdtempSync(`${lock}.${process.pid}.`);
+  const owner = `pid-${process.pid}`;
+  let acquired = false;
+  let tmp;
+  try {
+    fs.writeFileSync(path.join(candidate, owner), '', { flag: 'wx', mode: 0o600 });
+    publishRoleLock(candidate, lock);
+    acquired = true;
+    const roles = readRolesFile(file);
+    if (expectedRevision !== undefined && expectedRevision !== roles.revision) {
+      return { conflict: true, currentRevision: roles.revision };
+    }
+    if (roles.revision === Number.MAX_SAFE_INTEGER) throw new Error('Role revision limit reached');
+    const profile = update(roles, key);
+    if (!key) roles.global = profile;
+    else if (profile) roles.projects[key] = profile;
+    else delete roles.projects[key];
+    roles.global ||= 'standard';
+    roles.revision++;
+    const lines = ['version\t1', `revision\t${roles.revision}`, `global\t${roles.global}`];
+    for (const [dir, value] of Object.entries(roles.projects)) lines.push(`project\t${dir}\t${value}`);
+    tmp = `${file}.tmp.${process.pid}.${Date.now()}`;
+    fs.writeFileSync(tmp, lines.join('\n') + '\n', { flag: 'wx', mode: 0o600 });
+    fs.renameSync(tmp, file);
+    return roles;
+  } finally {
+    if (tmp) fs.rmSync(tmp, { force: true });
+    const dir = acquired ? lock : candidate;
+    fs.rmSync(path.join(dir, owner), { force: true });
+    try {
+      fs.rmdirSync(dir);
+    } catch (err) {
+      if (err.code !== 'ENOENT' && err.code !== 'ENOTEMPTY' && err.code !== 'EEXIST') throw err;
+    }
+  }
+}
+
+export function setRoleOnDisk(stateDir, options, env = process.env) {
+  const profile = roleProfile(options.profile);
+  return mutateRole(stateDir, options, env, () => profile);
+}
+
+export function swapRoleOnDisk(stateDir, options, env = process.env) {
+  return mutateRole(stateDir, options, env, (roles, key) =>
+    swapRoleProfile(persistedRole(roles, key).profile));
+}
+
+export function clearProjectRoleOnDisk(stateDir, options, env = process.env) {
+  if (options.scope !== 'project') throw new Error('Only project roles can be cleared');
+  return mutateRole(stateDir, options, env, () => '');
 }
 
 function emptyStageMap() {
@@ -389,7 +667,7 @@ export function removeProjectPresetOnDisk(stateDir, projectPath, env = process.e
 
 export function getPresetsSnapshot(stateDir, env = process.env) {
   const presets = readPresets(stateDir, env);
-  const listed = listRuns(stateDir, { limit: 100 });
+  const listed = listRuns(stateDir, { limit: 100 }, env);
   const projectsMap = new Map();
   const catalogEntries = readCodexModelCatalog(env);
   const catalogMap = new Map();
@@ -566,16 +844,16 @@ export function writeUiPrefs(stateDir, patch = {}) {
 export function resolveStateDir(env = process.env) {
   if (Object.prototype.hasOwnProperty.call(env, 'CODEX_WORKER_STATE_DIR')) {
     const raw = String(env.CODEX_WORKER_STATE_DIR || '').trim();
-    if (!raw || /^(?:off|none|0)$/i.test(raw)) return '';
-    return path.resolve(raw);
+    if (disabledStorage(raw)) return '';
+    return checkedPath(raw);
   }
   const xdgState = String(env.XDG_STATE_HOME || '').trim();
   if (xdgState) {
-    return path.join(xdgState, 'codex-worker', 'runs');
+    return checkedPath(`${xdgState}/codex-worker/runs`);
   }
   const home = String(env.HOME || os.homedir() || '').trim();
   if (!home) return '';
-  return path.join(home, '.local', 'state', 'codex-worker', 'runs');
+  return checkedPath(`${home}/.local/state/codex-worker/runs`);
 }
 
 export function isProcessAlive(pid) {
@@ -712,6 +990,8 @@ function buildRunSummary(record, nowMs, { supersededLog = false, supersededOut =
       promptPreview: record.promptPreview || '',
       mode: record.mode || 'exec',
       stage: record.stage || '',
+      role: typeof record.role === 'string' ? record.role : '',
+      roleSource: typeof record.roleSource === 'string' ? record.roleSource : '',
       model: effectiveModel,
       effort: effectiveEffort,
       sandbox: effectiveSandbox,
@@ -769,12 +1049,19 @@ export function countActivePresets(presets) {
   return count;
 }
 
-export function listRuns(stateDir, { limit = DEFAULT_LIMIT, nowMs = Date.now(), env = process.env } = {}) {
+export function listRuns(stateDir, options = {}, env = options.env ?? process.env) {
+  const listed = readRunList(stateDir, options);
+  const presets = readPresets(stateDir, env);
+  listed.activePresetCount = countActivePresets(presets);
+  listed.role = roleSummary(stateDir, presets, listed.runs, env, options.cwd);
+  return listed;
+}
+
+function readRunList(stateDir, { limit = DEFAULT_LIMIT, nowMs = Date.now() }) {
   const result = {
     stateDir,
     updatedAt: new Date(nowMs).toISOString(),
     prefs: readUiPrefs(stateDir),
-    activePresetCount: countActivePresets(readPresets(stateDir, env)),
     counts: { total: 0, running: 0, ok: 0, failed: 0, other: 0 },
     runs: [],
   };
