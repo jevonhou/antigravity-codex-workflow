@@ -10,7 +10,7 @@ const VALID_LOCALES = new Set(['en', 'zh']);
 export const PRESET_STAGES = ['plan', 'backend', 'review', 'trim', 'imagegen'];
 const VALID_EFFORTS = new Set(['', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
 const DEFAULT_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
-const DEFAULT_MODELS = ['gpt-6.2-sol', 'gpt-6.2-astra'];
+const DEFAULT_MODELS = ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.2-astra'];
 
 function resolveCodexModelsCacheFile(env = process.env) {
   const codexHome = String(env.CODEX_HOME || '').trim();

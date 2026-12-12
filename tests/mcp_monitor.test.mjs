@@ -403,6 +403,7 @@ test('presets store validates, persists, and discovers recent projects and model
       }),
     );
 
+    const isolatedEnv = { CODEX_WORKER_STATE_DIR: runsDir };
     const saved = writePresets(runsDir, {
       global: {
         plan: { model: 'gpt-6.2-sol', effort: 'xhigh' },
@@ -419,7 +420,7 @@ test('presets store validates, persists, and discovers recent projects and model
           },
         },
       },
-    });
+    }, isolatedEnv);
     assert.equal(saved.projects['/tmp/sample-proj'].stages.review.model, 'gpt-6.2-astra');
 
     const snapRes = handleRequest(
@@ -495,7 +496,7 @@ test('presets store validates, persists, and discovers recent projects and model
       { CODEX_WORKER_STATE_DIR: runsDir },
     );
     assert.equal(emptyRes.result.isError, true);
-    const afterEmpty = getPresetsSnapshot(runsDir);
+    const afterEmpty = getPresetsSnapshot(runsDir, isolatedEnv);
     assert.equal(afterEmpty.presets.projects['/tmp/sample-proj'].stages.review.model, 'gpt-6.2-astra');
 
     // Respect CODEX_WORKER_PRESETS_FILE override consistently with run_codex.sh
@@ -571,11 +572,27 @@ test('presets store validates, persists, and discovers recent projects and model
     const luna = catalog.find((m) => m.slug === 'gpt-6-luna');
     assert.deepEqual(luna.efforts, ['low', 'max']);
 
+    // Fallback catalog includes gpt-6.3-astra first when models_cache.json is absent
+    const emptyCodexHome = path.join(root, 'empty-codex-home');
+    fs.mkdirSync(emptyCodexHome, { recursive: true });
+    const fallbackRes = handleRequest(
+      {
+        jsonrpc: '2.0',
+        id: 37,
+        method: 'tools/call',
+        params: { name: 'codex_monitor_get_presets', arguments: {} },
+      },
+      { CODEX_WORKER_STATE_DIR: runsDir, CODEX_HOME: emptyCodexHome },
+    );
+    const fallbackCatalog = fallbackRes.result.structuredContent.modelCatalog;
+    assert.equal(fallbackCatalog[0].slug, 'gpt-6.3-astra');
+    assert.ok(fallbackRes.result.structuredContent.knownModels.includes('gpt-6.3-astra'));
+
     assert.throws(() =>
       writePresets(runsDir, {
         global: {},
         projects: { 'relative/path': { label: 'bad', stages: {} } },
-      }),
+      }, isolatedEnv),
     );
   } finally {
     fs.rmSync(root, { recursive: true, force: true });

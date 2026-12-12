@@ -4,22 +4,22 @@ Use Codex as an independent, read-only second pair of eyes before closing out no
 
 ## 1. Tiered Review Matrix (L0–L3)
 
-Standard calls pass `--effort` explicitly (omitting `--effort` inherits CLI config / model defaults). Model recommendations below distinguish Workhorse (`gpt-6.2-sol`, or user's configured Workhorse default) from Frontier (`gpt-6.2-astra`) — check the effective model if `~/.codex/config.toml` defaults to Frontier and pass an explicit Workhorse `--model` for L1/L2:
+Standard calls pass `--effort` explicitly (omitting `--effort` inherits CLI config / model defaults). Model recommendations below distinguish routine Workhorse tiers (e.g., `gpt-6.3-astra` where available, or `gpt-6.2-sol` / account default) from approval-gated L3 high-spend tiers (`gpt-6.3-astra` + `ultra`, or a dedicated Frontier model such as `gpt-6.2-astra` + `max`) — check the effective model if `~/.codex/config.toml` defaults to a separate high-cost Frontier model and pass an explicit Workhorse `--model` for L1/L2:
 
 | Tier | Model Tier & Effort | When to Trigger | Authorization |
 | :--- | :--- | :--- | :--- |
 | **L0 Skip** | None | Pure docs/copy/comment edits or isolated CSS/style tweaks with zero logic, state, contract, or build impact | Self-check + normal verification |
-| **L1 Routine** | Workhorse (`gpt-6.2-sol`) + `high` | Standard single-module feature, normal bugfix, medium localized change | Auto-trigger allowed |
-| **L2 Deep (Default)** | Workhorse (`gpt-6.2-sol`) + `xhigh` | Cross-module or frontend+backend closeout, multi-file refactor, async/concurrency race conditions, pre-commit closeout after multi-round edits | Auto-trigger allowed |
-| **L2 Deep (High-Risk)** | Workhorse (`gpt-6.2-sol`) + `max` | Auth/permissions, data persistence/migrations, billing/payments, build/release/signing scripts, complex cross-layer refactors | Auto-trigger allowed (strong audit yield at much lower cost than Frontier) |
-| **L3 Final Gate** | Frontier (`gpt-6.2-astra`) + `max` | High-stakes release/security final audit, major branch merge, or tough bugs that L2 (`xhigh`/`max`) failed to uncover | **Must ask user first** (or run directly when explicitly requested or pre-configured in Monitor presets) |
+| **L1 Routine** | Workhorse (e.g. `gpt-6.3-astra`) + `high` | Standard single-module feature, normal bugfix, medium localized change | Auto-trigger allowed |
+| **L2 Deep (Default)** | Workhorse (e.g. `gpt-6.3-astra`) + `xhigh` | Cross-module or frontend+backend closeout, multi-file refactor, async/concurrency race conditions, pre-commit closeout after multi-round edits | Auto-trigger allowed |
+| **L2 Deep (High-Risk)** | Workhorse (e.g. `gpt-6.3-astra`) + `max` | Auth/permissions, data persistence/migrations, billing/payments, build/release/signing scripts, complex cross-layer refactors | Auto-trigger allowed (strong audit yield at lower cost than `ultra` / dedicated Frontier) |
+| **L3 Final Gate** | Workhorse + `ultra`, or Frontier (e.g. `gpt-6.2-astra`) + `max` | High-stakes release/security final audit, major branch merge, or tough bugs that L2 (`xhigh`/`max`) failed to uncover | **Must ask user first** (or run directly when explicitly requested or pre-configured in Monitor presets) |
 
 ## 2. Dispatch Rules
 
 1. **Strictly read-only**:
    - For Codex's built-in scoped diff review, run `<skill_dir>/scripts/run_codex.sh --mode review` with `--review-flag --uncommitted`, `--base <branch>`, or `--commit <sha>` (**without** `--prompt`, because `codex exec review` forbids combining scope flags with a custom prompt; the wrapper enforces `-s read-only` and overrides `review_model` whenever `--model` is passed).
    - For custom review criteria (the template below) with explicit git diff / branch / file scope, run `<skill_dir>/scripts/run_codex.sh --mode exec --stage review --sandbox read-only --prompt "..."` (omit `--model`/`--effort` for fields already covered by Monitor presets; or use `--mode review --prompt "..."` without `--review-flag`).
-2. **State the tier in progress updates**: Tell the user which model and reasoning tier is running (e.g., `L2 read-only review: gpt-6.2-sol + xhigh`).
+2. **State the tier in progress updates**: Tell the user which model and reasoning tier is running (e.g., `L2 read-only review: gpt-6.3-astra + xhigh`).
 3. **Never let the reviewer edit files**: Findings come back as a structured report first; edits happen only after Antigravity verifies each item in real source code.
 
 ## 3. Review Prompt Template

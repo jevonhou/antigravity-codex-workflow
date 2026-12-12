@@ -139,16 +139,16 @@ mkdir -p "$(dirname "$TARGET")" && cp -R skills/codex-worker "$TARGET"
 
 ## 模型档位与额度纪律
 
-标准 Skill 调用都会显式传 `--effort`（省略时继承 Codex CLI 配置或模型默认值）。默认命令**不写死 `--model`**，直接沿用你的 `$CODEX_WORKER_MODEL` 或本地 `~/.codex/config.toml`——注意如果本地配置默认切成了旗舰档（Frontier），省略 `--model` 时脚本不会自动拦截，日常派活前请先确认有效模型，或设置 `CODEX_WORKER_MODEL` / 显式传主力档 `--model`：
+标准 Skill 调用都会显式传 `--effort`（省略时继承 Codex CLI 配置或模型默认值）。默认命令**不写死 `--model`**，直接沿用你的 `$CODEX_WORKER_MODEL` 或本地 `~/.codex/config.toml`——注意如果本地配置默认切成了独立高耗旗舰档（如旧架构下的 `gpt-6.2-astra`），省略 `--model` 时脚本不会自动拦截，日常派活前请先确认有效模型，或设置 `CODEX_WORKER_MODEL` / 显式传主力档 `--model`：
 
 > **强制边界说明**：参数与 UUID 校验、`review` 模式强制 `-s read-only`、显式 `--model` 同步覆盖 `review_model`、输出路径碰撞保护、防嵌套重入和取消时进程组清理均由 `run_codex.sh` **机械强制执行**；模型档位审批、2 轮审查熔断、文件所有权隔离和 Diff/图片验收由 Antigravity 协调端按 Skill 规范执行。
 
 | 场景 / 档位 | 推荐模型档 | `--effort` | 怎么用、什么时候要问你 |
 | :--- | :--- | :--- | :--- |
-| **轻量 / 裁剪 / 出图** | 主力档（如 `gpt-6.2-sol`） | `medium` | 小幅返修、`resume` 裁剪臃肿测试、批量 `imagegen` |
-| **常规开发 / L1 审查** | 主力档（如 `gpt-6.2-sol`） | `high` | 标准后端接口、单模块 L1 审查 |
-| **双盲规划 / 深度开发 / L2** | 主力档（如 `gpt-6.2-sol`） | `xhigh` / `max` | 双盲架构规划与 1 轮互批（默认 `xhigh`，不可逆核心迁移/鉴权/同步升 `max`）、并发难题、跨模块收口（`xhigh`）、鉴权/资金/发版脚本高风险审查（`max`） |
-| **终审门禁 / L3 审查** | 旗舰档（如 `gpt-6.2-astra`） | `max` | 关键发版终审或 L2 没挖出来的疑难 Bug——**必须先征得你同意（或已在 Monitor 预设里显式配好），绝不自动调用** |
+| **轻量 / 裁剪 / 出图** | 主力档（如 `gpt-6.3-astra` / `gpt-6.2-sol`） | `medium` | 小幅返修、`resume` 裁剪臃肿测试、批量 `imagegen` |
+| **常规开发 / L1 审查** | 主力档（如 `gpt-6.3-astra` / `gpt-6.2-sol`） | `high` | 标准后端接口、单模块 L1 审查 |
+| **双盲规划 / 深度开发 / L2** | 主力档（如 `gpt-6.3-astra` / `gpt-6.2-sol`） | `xhigh` / `max` | 双盲架构规划与 1 轮互批（默认 `xhigh`，不可逆核心迁移/鉴权/同步升 `max`）、并发难题、跨模块收口（`xhigh`）、鉴权/资金/发版脚本高风险审查（`max`） |
+| **终审门禁 / L3 审查** | 主力档 + `ultra`，或独立旗舰档（如 `gpt-6.2-astra`） + `max` | `ultra` / `max` | 关键发版终审或 L2 没挖出来的疑难 Bug——**必须先征得你同意（或已在 Monitor 预设里显式配好），绝不自动调用** |
 
 > **配合 Antigravity 原生 `Orchestrator` 模式使用**：本工作流与 Antigravity 内置的 **Orchestrator**（旗舰主控模型 + 轻量执行模型）天然互补、零冲突：
 > - **主控模型（Orchestrator）**（接上 Codex 后日常开 `high` 档通常已绰绰有余）专职产品理解、架构与契约锁定、审 Diff 和实屏视觉把关。
@@ -210,7 +210,7 @@ skills/codex-worker/scripts/run_codex.sh \
 也支持通过环境变量设个人默认模型和推理强度（命令行参数优先）：
 
 ```bash
-export CODEX_WORKER_MODEL="gpt-6.2-sol"
+export CODEX_WORKER_MODEL="gpt-6.3-astra"
 export CODEX_WORKER_EFFORT="high"
 ```
 

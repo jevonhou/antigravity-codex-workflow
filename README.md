@@ -139,16 +139,16 @@ Once installed as a plugin, open **Codex Monitor** anytime from Antigravity's le
 
 ## Model Tiers & Quota Discipline
 
-Standard skill calls pass `--effort` explicitly (when omitted, Codex inherits CLI config / model defaults). Default CLI examples omit `--model` to inherit `$CODEX_WORKER_MODEL` or `~/.codex/config.toml` — note that `run_codex.sh` does not block a Frontier model if your local config defaults to one, so set `CODEX_WORKER_MODEL` (or pass `--model <workhorse>`) when you want routine calls pinned to a Workhorse tier:
+Standard skill calls pass `--effort` explicitly (when omitted, Codex inherits CLI config / model defaults). Default CLI examples omit `--model` to inherit `$CODEX_WORKER_MODEL` or `~/.codex/config.toml` — note that `run_codex.sh` does not block a separate high-cost Frontier model if your local config defaults to one, so set `CODEX_WORKER_MODEL` (or pass `--model <workhorse>`) when you want routine calls pinned to a Workhorse tier:
 
 > **Enforcement boundary**: `run_codex.sh` mechanically enforces argument/UUID validation, explicit `-s read-only` in `review`, `review_model` override when `--model` is passed, output collision safety, nested re-entry blocking, and process-group cleanup on cancel. Model tier approval, review round caps, file ownership isolation, and diff/image verification are workflow rules enforced by the Antigravity coordinator.
 
 | Tier | Recommended Model | `--effort` | Typical Use & Policy |
 | :--- | :--- | :--- | :--- |
-| **Fast / Trim** | Workhorse (e.g. `gpt-6.2-sol`) | `medium` | Targeted follow-ups, `resume` diff-trimming, batched `imagegen` |
-| **Standard / L1** | Workhorse (e.g. `gpt-6.2-sol`) | `high` | Standard backend features, L1 routine review |
-| **Deep / Blind Plan / L2** | Workhorse (e.g. `gpt-6.2-sol`) | `xhigh` / `max` | Blind architecture planning & 1-round critique (`xhigh` default; `max` for irreversible migrations/auth/sync), concurrency, cross-module closeout (`xhigh`), high-risk auth/billing/release scripts (`max`) |
-| **Final Gate / L3** | Frontier (e.g. `gpt-6.2-astra`) | `max` | High-stakes release audit or unsolved RCA — **explicit user approval required (or pre-approved via explicit Monitor preset), never auto-triggered** |
+| **Fast / Trim** | Workhorse (e.g. `gpt-6.3-astra` / `gpt-6.2-sol`) | `medium` | Targeted follow-ups, `resume` diff-trimming, batched `imagegen` |
+| **Standard / L1** | Workhorse (e.g. `gpt-6.3-astra` / `gpt-6.2-sol`) | `high` | Standard backend features, L1 routine review |
+| **Deep / Blind Plan / L2** | Workhorse (e.g. `gpt-6.3-astra` / `gpt-6.2-sol`) | `xhigh` / `max` | Blind architecture planning & 1-round critique (`xhigh` default; `max` for irreversible migrations/auth/sync), concurrency, cross-module closeout (`xhigh`), high-risk auth/billing/release scripts (`max`) |
+| **Final Gate / L3** | Workhorse + `ultra`, or Frontier (e.g. `gpt-6.2-astra`) + `max` | `ultra` / `max` | High-stakes release audit or unsolved RCA — **explicit user approval required (or pre-approved via explicit Monitor preset), never auto-triggered** |
 
 > **Pairing with Antigravity's native `Orchestrator` mode**: This workflow complements Antigravity's built-in **Orchestrator** (top-tier Orchestrator model + fast/cheap Executor model) with zero conflict:
 > - **Orchestrator model** (`high` is usually plenty when paired with Codex) owns planning, contracts, diff review, and visual UI judgment.
@@ -210,7 +210,7 @@ skills/codex-worker/scripts/run_codex.sh \
 Optional environment defaults (CLI flags always take precedence):
 
 ```bash
-export CODEX_WORKER_MODEL="gpt-6.2-sol"
+export CODEX_WORKER_MODEL="gpt-6.3-astra"
 export CODEX_WORKER_EFFORT="high"
 ```
 

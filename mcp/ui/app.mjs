@@ -45,7 +45,7 @@ const STRINGS = {
     presetsCustomOption: 'Custom model…',
     presetsCustomPlaceholder: 'Enter model ID, press Enter',
     presetsNote:
-      'Priority: explicit CLI flags > project preset > global preset > env vars > Codex default. Pass <code>--stage</code> from <code>run_codex.sh</code> to apply. Models explicitly configured here count as pre-approved.',
+      'Priority: explicit CLI flags > project preset > global preset > env vars > Codex default. Pass <code>--stage</code> from <code>run_codex.sh</code> to apply. High-spend models or effort tiers (such as <code>ultra</code>) explicitly configured here count as pre-approved.',
     presetsSaved: 'Presets saved',
     presetsSaveFailed: (m) => `Save failed: ${m}`,
     presetsInvalidPath: 'Please enter an absolute directory path (starting with /)',
@@ -162,7 +162,7 @@ const STRINGS = {
     presetsCustomOption: '自定义模型…',
     presetsCustomPlaceholder: '输入模型名后回车确认',
     presetsNote:
-      '生效优先级：当次显式指定 > 项目预设 > 全局预设 > 环境变量 > Codex 默认。运行 <code>run_codex.sh --stage &lt;环节&gt;</code> 时自动套用；在此主动预设的旗舰模型视为已预先授权。',
+      '生效优先级：当次显式指定 > 项目预设 > 全局预设 > 环境变量 > Codex 默认。运行 <code>run_codex.sh --stage &lt;环节&gt;</code> 时自动套用；在此主动预设的高耗模型与推理档位（如 <code>ultra</code>）均视为已预先授权。',
     presetsSaved: '预设已保存',
     presetsSaveFailed: (m) => `保存失败：${m}`,
     presetsInvalidPath: '请输入以 / 开头的绝对目录路径',
@@ -530,8 +530,13 @@ function formatTokens(n) {
   return `${n} tok`;
 }
 
-function isHighTierModel(model) {
-  return /(?:astra|ultra|max|pro\b|o3\b)/i.test(String(model || ''));
+function isHighTierRun(model, effort) {
+  const eff = String(effort || '').trim().toLowerCase();
+  if (eff === 'ultra' || eff === 'persistent') return true;
+  const m = String(model || '').trim();
+  if (!m) return false;
+  if (/^gpt-6\.3-astra$/i.test(m)) return false;
+  return /(?:astra|ultra|max|pro\b|o3\b)/i.test(m);
 }
 
 function statusIconHtml(status) {
@@ -1157,7 +1162,7 @@ function formatModelBadge(run, dict) {
 
 function renderRunCard(run, dict, groupTitle) {
   const badgeText = formatModelBadge(run, dict);
-  const highTier = isHighTierModel(run.model) ? ' high-tier' : '';
+  const highTier = isHighTierRun(run.model, run.effort) ? ' high-tier' : '';
   const tokenStr = formatTokens(run.tokensUsed);
   const durStr = formatDuration(liveDurationMs(run));
   const activityText = localizedActivity(run);
@@ -1346,7 +1351,7 @@ function renderDetailView() {
   }
 
   const badgeText = formatModelBadge(detail, dict);
-  const highTier = isHighTierModel(detail.model) ? ' high-tier' : '';
+  const highTier = isHighTierRun(detail.model, detail.effort) ? ' high-tier' : '';
   const durStr = formatDuration(liveDurationMs(detail));
   const tokenStr = formatTokens(detail.tokensUsed) || '—';
   const canAttach = Boolean(state.hostCapabilities?.updateModelContext);
@@ -1499,7 +1504,7 @@ function stageMeta(stage, dict) {
 function getModelCatalog() {
   const fromServer = state.presetsData?.modelCatalog;
   if (Array.isArray(fromServer) && fromServer.length > 0) return fromServer;
-  const fallback = state.presetsData?.knownModels || ['gpt-6.2-sol', 'gpt-6.2-astra'];
+  const fallback = state.presetsData?.knownModels || ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.2-astra'];
   return fallback.map((slug) => ({ slug, displayName: slug, efforts: EFFORT_OPTIONS }));
 }
 
