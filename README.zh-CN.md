@@ -146,8 +146,8 @@ mkdir -p "$(dirname "$TARGET")" && cp -R skills/codex-worker "$TARGET"
 | 场景 / 档位 | 推荐模型档 | `--effort` | 怎么用、什么时候要问你 |
 | :--- | :--- | :--- | :--- |
 | **轻量 / 裁剪 / 出图** | 主力档（如 `gpt-6.3-astra` / `gpt-6.2-sol`） | `medium` | 小幅返修、`resume` 裁剪臃肿测试、批量 `imagegen` |
-| **常规开发 / L1 审查** | 主力档（如 `gpt-6.3-astra` / `gpt-6.2-sol`） | `high` | 标准后端接口、单模块 L1 审查 |
-| **双盲规划 / 深度开发 / L2** | 主力档（如 `gpt-6.3-astra` / `gpt-6.2-sol`） | `xhigh` / `max` | 双盲架构规划与 1 轮互批（默认 `xhigh`，不可逆核心迁移/鉴权/同步升 `max`）、并发难题、跨模块收口（`xhigh`）、鉴权/资金/发版脚本高风险审查（`max`） |
+| **主力开发 / 双盲规划 / L1–L2** | 主力档（如 `gpt-6.3-astra` / `gpt-6.2-sol`） | `xhigh`（简单小切片可选 `high`） | `gpt-6.3-astra` 综合性价比最优主力档：常规前后端开发、双盲架构规划与 1 轮互批、并发难题、L1/L2 审查收口 |
+| **高风险规划 / 高风险 L2** | 主力档（如 `gpt-6.3-astra` / `gpt-6.2-sol`） | `max` | 不可逆核心迁移/鉴权/同步规划、极端并发/算法、鉴权/资金/发版脚本高风险审查 |
 | **终审门禁 / L3 审查** | 主力档 + `ultra`，或独立旗舰档（如 `gpt-6.2-astra`） + `max` | `ultra` / `max` | 关键发版终审或 L2 没挖出来的疑难 Bug——**必须先征得你同意（或已在 Monitor 预设里显式配好），绝不自动调用** |
 
 > **配合 Antigravity 原生 `Orchestrator` 模式使用**：本工作流与 Antigravity 内置的 **Orchestrator**（旗舰主控模型 + 轻量执行模型）天然互补、零冲突：
@@ -182,7 +182,7 @@ skills/codex-worker/scripts/run_codex.sh \
   --mode exec \
   --sandbox workspace-write \
   --worktree \
-  --effort high \
+  --effort xhigh \
   --cwd /path/to/repo \
   --prompt "Implement backend/ under the agreed contract..."
 
@@ -216,7 +216,7 @@ skills/codex-worker/scripts/run_codex.sh \
 
 ```bash
 export CODEX_WORKER_MODEL="gpt-6.3-astra"
-export CODEX_WORKER_EFFORT="high"
+export CODEX_WORKER_EFFORT="xhigh"
 ```
 
 ---

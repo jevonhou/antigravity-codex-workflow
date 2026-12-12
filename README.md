@@ -132,7 +132,7 @@ Once installed as a plugin, open **Codex Monitor** anytime from Antigravity's le
 | **02** | **Blind Planning + Max 1-Round Critique** | Sends **only** your raw goal + repo pointers (never Antigravity's draft) so Codex challenges assumptions instead of agreeing. Runs at most 1 critique round only on real structural disagreement. | [`plan.md`](./skills/codex-worker/references/plan.md) |
 | **03** | **One-Click Switchable Roles (`roles.md`)** | Switch roles anytime via Codex Monitor (`⇄`) or `run_codex.sh --swap-role` across 4 symmetric profiles: `standard` (AGY FE × Codex BE), `swapped` (Codex FE/UI × AGY BE), `supervisor` (Codex full-stack × AGY QA), and `codex-lead` (AGY full-stack × Codex architect/review) — stored independently in `roles.v1.tsv` (pure Bash 3.2 + Node). | [`roles.md`](./skills/codex-worker/references/roles.md) |
 | **04** | **Anti-Over-Defense & Test Budget** | Enforces single-boundary validation, zero speculative abstractions, and proportional high-signal tests (`smoke-only` vs `high-signal`), backed by mandatory `git diff --stat` checks and `resume` trim passes. | [`backend.md`](./skills/codex-worker/references/backend.md) |
-| **05** | **L0–L3 Review + Two-Speed Sign-Off** | Applies the `review.md` §1 L0 skip matrix, keeps multi-turn local UI/presentation polish fast with one consolidated closeout review while immediately gating all other non-L0 edits (frontend business/domain logic, backend/contracts/concurrency/scripts, standalone turns), scales effort to risk (`L1 high`, `L2 xhigh/max`, approval-gated `L3`), and binds a fresh read-only `0 P0/P1` sign-off to the exact commit snapshot or push range (hard-capped at 2 rounds). | [`review.md`](./skills/codex-worker/references/review.md) |
+| **05** | **L0–L3 Review + Two-Speed Sign-Off** | Applies the `review.md` §1 L0 skip matrix, keeps multi-turn local UI/presentation polish fast with one consolidated closeout review while immediately gating all other non-L0 edits (frontend business/domain logic, backend/contracts/concurrency/scripts, standalone turns), scales effort to risk (`L1/L2 xhigh`, high-risk `L2 max`, approval-gated `L3`), and binds a fresh read-only `0 P0/P1` sign-off to the exact commit snapshot or push range (hard-capped at 2 rounds). | [`review.md`](./skills/codex-worker/references/review.md) |
 | **06** | **Unified Batched `imagegen`** | Keeps visual direction, aspect ratios, and text negative space in Antigravity while batching raster creation through Codex `imagegen` and inspecting every asset before using it in code. | [`imagegen.md`](./skills/codex-worker/references/imagegen.md) |
 
 ---
@@ -146,8 +146,8 @@ Standard skill calls pass `--effort` explicitly (when omitted, Codex inherits CL
 | Tier | Recommended Model | `--effort` | Typical Use & Policy |
 | :--- | :--- | :--- | :--- |
 | **Fast / Trim** | Workhorse (e.g. `gpt-6.3-astra` / `gpt-6.2-sol`) | `medium` | Targeted follow-ups, `resume` diff-trimming, batched `imagegen` |
-| **Standard / L1** | Workhorse (e.g. `gpt-6.3-astra` / `gpt-6.2-sol`) | `high` | Standard backend features, L1 routine review |
-| **Deep / Blind Plan / L2** | Workhorse (e.g. `gpt-6.3-astra` / `gpt-6.2-sol`) | `xhigh` / `max` | Blind architecture planning & 1-round critique (`xhigh` default; `max` for irreversible migrations/auth/sync), concurrency, cross-module closeout (`xhigh`), high-risk auth/billing/release scripts (`max`) |
+| **Standard / Blind Plan / L1–L2** | Workhorse (e.g. `gpt-6.3-astra` / `gpt-6.2-sol`) | `xhigh` (`high` optional for simple slices) | Default sweet spot on `gpt-6.3-astra`: frontend/backend features, blind architecture planning & 1-round critique, concurrency, L1/L2 review closeout |
+| **High-Risk Plan / L2** | Workhorse (e.g. `gpt-6.3-astra` / `gpt-6.2-sol`) | `max` | Irreversible migrations/auth/sync planning, hardest race/algorithm fixes, high-risk auth/billing/release audits |
 | **Final Gate / L3** | Workhorse + `ultra`, or Frontier (e.g. `gpt-6.2-astra`) + `max` | `ultra` / `max` | High-stakes release audit or unsolved RCA — **explicit user approval required (or pre-approved via explicit Monitor preset), never auto-triggered** |
 
 > **Pairing with Antigravity's native `Orchestrator` mode**: This workflow complements Antigravity's built-in **Orchestrator** (top-tier Orchestrator model + fast/cheap Executor model) with zero conflict:
@@ -182,7 +182,7 @@ skills/codex-worker/scripts/run_codex.sh \
   --mode exec \
   --sandbox workspace-write \
   --worktree \
-  --effort high \
+  --effort xhigh \
   --cwd /path/to/repo \
   --prompt "Implement backend/ under the agreed contract..."
 
@@ -216,7 +216,7 @@ Optional environment defaults (CLI flags always take precedence):
 
 ```bash
 export CODEX_WORKER_MODEL="gpt-6.3-astra"
-export CODEX_WORKER_EFFORT="high"
+export CODEX_WORKER_EFFORT="xhigh"
 ```
 
 ---

@@ -16,9 +16,10 @@ Before invoking Codex:
 1. Lock down **scope & writable paths** matching the active role (e.g., `backend/` under `standard`, `frontend/` under `swapped`, or explicit milestone paths under `supervisor`).
 2. Define a **minimal API / data contract** (endpoints, request/response shapes, status codes, error format) — and for `--stage frontend` tasks, lock explicit design tokens, layout/responsive constraints, and user-visible flows — so Codex does not invent speculative fallbacks.
 3. Choose the **reasoning effort** (`--effort`):
-   - `high` (default): standard endpoints, CRUD/business logic, migrations.
-   - `xhigh` (or `max` only for the hardest race/algorithmic problems): complex architecture, concurrency/transactions, tricky root-cause debugging.
+   - `xhigh` (default): standard frontend/backend features, CRUD/business logic, migrations, complex architecture, concurrency/transactions, and tricky root-cause debugging (best quality-to-cost sweet spot on `gpt-6.3-astra`; `high` is optional for simple bounded slices).
+   - `max`: the hardest race conditions, distributed/algorithmic problems, or high-risk migrations.
    - `medium`: small targeted follow-ups and `resume` trim passes.
+   - Never pass `ultra` without explicit user approval (`run_codex.sh` accepts `low|medium|high|xhigh|max|ultra` only).
 4. Set an explicit **test budget**:
    - `smoke-only`: prototype or small change — run existing checks + 1 happy-path smoke check.
    - `high-signal` (default for production features): core business rules, real boundary errors, and main integration path only.

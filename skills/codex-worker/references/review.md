@@ -9,7 +9,7 @@ Standard calls pass `--effort` explicitly (omitting `--effort` inherits CLI conf
 | Tier | Model Tier & Effort | When to Trigger | Authorization |
 | :--- | :--- | :--- | :--- |
 | **L0 Skip** | None | Pure docs/copy/comment edits or isolated CSS/style tweaks with zero logic, state, contract, or build impact | Self-check + normal verification |
-| **L1 Routine** | Workhorse (e.g. `gpt-6.3-astra`) + `high` | Standard single-module feature, normal bugfix, medium localized change | Auto-trigger allowed |
+| **L1 Routine** | Workhorse (e.g. `gpt-6.3-astra`) + `xhigh` (`high` optional for simple localized changes) | Standard single-module feature, normal bugfix, medium localized change | Auto-trigger allowed |
 | **L2 Deep (Default)** | Workhorse (e.g. `gpt-6.3-astra`) + `xhigh` | Cross-module or frontend+backend closeout, multi-file refactor, async/concurrency race conditions, pre-commit closeout after multi-round edits | Auto-trigger allowed |
 | **L2 Deep (High-Risk)** | Workhorse (e.g. `gpt-6.3-astra`) + `max` | Auth/permissions, data persistence/migrations, billing/payments, build/release/signing scripts, complex cross-layer refactors | Auto-trigger allowed (strong audit yield at lower cost than `ultra` / dedicated Frontier) |
 | **L3 Final Gate** | Workhorse + `ultra`, or Frontier (e.g. `gpt-6.2-astra`) + `max` | High-stakes release/security final audit, major branch merge, or tough bugs that L2 (`xhigh`/`max`) failed to uncover | **Must ask user first** (or run directly when explicitly requested or pre-configured in Monitor presets) |
