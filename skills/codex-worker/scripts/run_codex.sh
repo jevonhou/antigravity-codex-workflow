@@ -1,67 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ "${CODEX_WORKER_ACTIVE:-0}" == "1" ]]; then
-  echo "error: nested run_codex.sh invocation is not allowed (CODEX_WORKER_ACTIVE=1)" >&2
-  exit 2
-fi
-
-MODE="exec"
-CWD=""
-CWD_SET=0
-MODEL=""
-MODEL_CLI_SET=0
-EFFORT=""
-EFFORT_CLI_SET=0
-STAGE=""
-EFFECTIVE_STAGE=""
-PRESET_SOURCE=""
-ROLE_ACTION=""
-ROLE_SCOPE=""
-ROLE_VALUE=""
-ROLE=""
-ROLE_SOURCE=""
-ROLE_PROJECT=""
-ROLE_FILE=""
-ROLE_TMP=""
-ROLE_GLOBAL=""
-ROLE_REVISION=0
-ROLE_DIRS=()
-ROLE_VALUES=()
-SANDBOX="workspace-write"
-SANDBOX_SET=0
-WORKTREE=0
-SKIP_GIT_CHECK=1
-SESSION_ID=""
-REVIEW_SELECTOR=()
-OUT_FILE=""
-OUT_USER_SET=0
-LOG_FILE=""
-PROMPT=""
-PROMPT_SET=0
-LABEL=""
-TASK_NAME="${CODEX_WORKER_TASK:-}"
-CONVERSATION_ID=""
-CONVERSATION_TITLE=""
-WRAPPER_START_TIME=""
-ADD_DIRS=()
-CLEANUP_FILES=()
-CHILD_PID=""
-CHILD_ISOLATED=0
-LAUNCHING=0
-PENDING_SIGNAL=""
-LOG_READY=0
-TERMINATING=0
-STATE_ENABLED=0
-STATE_DIR=""
-STATE_FILE=""
-RUN_ID=""
-STARTED_AT=""
-PROMPT_PREVIEW=""
-REPORT_CWD=""
-EXTRACTED_SESSION=""
-EXTRACTED_TOKENS=""
-
 cleanup() {
   if [[ ${#CLEANUP_FILES[@]} -gt 0 ]]; then
     rm -f -- "${CLEANUP_FILES[@]}"
@@ -217,6 +156,16 @@ validate_role() {
   case "$1" in
     standard|swapped|supervisor|codex-lead) ;;
     *) role_error "invalid role profile (expected standard|swapped|supervisor|codex-lead)" ;;
+  esac
+}
+
+validate_sandbox() {
+  case "$1" in
+    read-only|workspace-write|danger-full-access) ;;
+    *)
+      echo "error: unsupported $2 '$1' (expected read-only|workspace-write|danger-full-access)" >&2
+      exit 2
+      ;;
   esac
 }
 
@@ -926,10 +875,6 @@ terminate_child() {
   exit "$exit_code"
 }
 
-trap cleanup EXIT
-trap 'terminate_child TERM' TERM
-trap 'terminate_child INT' INT
-
 usage() {
   cat <<'EOF'
 Usage: run_codex.sh [OPTIONS]
@@ -956,7 +901,11 @@ Options:
   --effort <level>              Reasoning effort: low | medium | high | xhigh | max | ultra
                                 (defaults to $CODEX_WORKER_EFFORT if set)
   --sandbox <mode>              exec / resume: read-only | workspace-write | danger-full-access
-                                (review mode always enforces read-only)
+                                exec defaults to $CODEX_WORKER_SANDBOX or workspace-write.
+                                For exec --stage plan|review, only --sandbox can
+                                override the read-only default.
+                                Review mode always enforces read-only.
+                                Resume omits -s unless --sandbox is explicit.
   --worktree                    exec only: run in a new managed Git worktree
   --add-dir <dir>               exec only: extra writable directory (repeatable)
   --session <id>                resume only (required): session UUID to resume
@@ -1031,383 +980,457 @@ toml_escape_string() {
   printf '%s' "$raw"
 }
 
-while [[ $# -gt 0 ]]; do
-  case "$1" in
-    --mode) MODE="${2:?missing value for --mode}"; shift 2 ;;
-    --get-role|--set-role|--swap-role|--clear-role)
-      [[ -z "$ROLE_ACTION" ]] || role_error "specify only one role operation"
-      ROLE_ACTION="$1"
-      if [[ "$1" == --set-role ]]; then
-        ROLE_VALUE="${2:?missing value for --set-role}"
-        shift
-      fi
-      shift ;;
-    --scope) ROLE_SCOPE="${2:?missing value for --scope}"; shift 2 ;;
-    --role) ROLE="${2:?missing value for --role}"; shift 2 ;;
-    --stage) STAGE="${2:?missing value for --stage}"; shift 2 ;;
-    --cwd) CWD="${2:?missing value for --cwd}"; CWD_SET=1; shift 2 ;;
-    --model) MODEL="${2:?missing value for --model}"; MODEL_CLI_SET=1; shift 2 ;;
-    --effort) EFFORT="${2:?missing value for --effort}"; EFFORT_CLI_SET=1; shift 2 ;;
-    --sandbox) SANDBOX="${2:?missing value for --sandbox}"; SANDBOX_SET=1; shift 2 ;;
-    --worktree) WORKTREE=1; shift ;;
-    --add-dir) ADD_DIRS+=("${2:?missing value for --add-dir}"); shift 2 ;;
-    --session)
-      SESSION_ID="${2-}"
-      uuid_pattern='^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
-      if [[ ! "$SESSION_ID" =~ $uuid_pattern ]]; then
-        echo "error: invalid --session value '$SESSION_ID' (expected an 8-4-4-4-12 hex UUID)" >&2
-        exit 2
-      fi
-      shift 2
-      ;;
-    --review-flag)
-      if [[ ${#REVIEW_SELECTOR[@]} -gt 0 ]]; then
-        echo "error: --review-flag may only be specified once" >&2
-        exit 2
-      fi
-      flag="${2:?missing value for --review-flag}"
-      shift 2
-      case "$flag" in
-        --uncommitted)
-          REVIEW_SELECTOR=("--uncommitted")
-          ;;
-        --base|--commit)
-          if [[ $# -lt 1 || -z "$1" || "$1" == -* ]]; then
-            echo "error: missing or invalid argument for $flag" >&2
-            exit 2
-          fi
-          REVIEW_SELECTOR=("$flag" "$1")
+# Parse the entire run before launching Codex. An in-place update during wait
+# must not make Bash resume reading at a stale offset in the script.
+main() {
+  if [[ "${CODEX_WORKER_ACTIVE:-0}" == "1" ]]; then
+    echo "error: nested run_codex.sh invocation is not allowed (CODEX_WORKER_ACTIVE=1)" >&2
+    exit 2
+  fi
+
+  MODE="exec"
+  CWD=""
+  CWD_SET=0
+  MODEL=""
+  MODEL_CLI_SET=0
+  EFFORT=""
+  EFFORT_CLI_SET=0
+  STAGE=""
+  EFFECTIVE_STAGE=""
+  PRESET_SOURCE=""
+  ROLE_ACTION=""
+  ROLE_SCOPE=""
+  ROLE_VALUE=""
+  ROLE=""
+  ROLE_SOURCE=""
+  ROLE_PROJECT=""
+  ROLE_FILE=""
+  ROLE_TMP=""
+  ROLE_GLOBAL=""
+  ROLE_REVISION=0
+  ROLE_DIRS=()
+  ROLE_VALUES=()
+  SANDBOX=""
+  SANDBOX_SET=0
+  WORKTREE=0
+  SKIP_GIT_CHECK=1
+  SESSION_ID=""
+  REVIEW_SELECTOR=()
+  OUT_FILE=""
+  OUT_USER_SET=0
+  LOG_FILE=""
+  PROMPT=""
+  PROMPT_SET=0
+  LABEL=""
+  TASK_NAME="${CODEX_WORKER_TASK:-}"
+  CONVERSATION_ID=""
+  CONVERSATION_TITLE=""
+  WRAPPER_START_TIME=""
+  ADD_DIRS=()
+  CLEANUP_FILES=()
+  CHILD_PID=""
+  CHILD_ISOLATED=0
+  LAUNCHING=0
+  PENDING_SIGNAL=""
+  LOG_READY=0
+  TERMINATING=0
+  STATE_ENABLED=0
+  STATE_DIR=""
+  STATE_FILE=""
+  RUN_ID=""
+  STARTED_AT=""
+  PROMPT_PREVIEW=""
+  REPORT_CWD=""
+  EXTRACTED_SESSION=""
+  EXTRACTED_TOKENS=""
+
+  trap cleanup EXIT
+  trap 'terminate_child TERM' TERM
+  trap 'terminate_child INT' INT
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --mode) MODE="${2:?missing value for --mode}"; shift 2 ;;
+      --get-role|--set-role|--swap-role|--clear-role)
+        [[ -z "$ROLE_ACTION" ]] || role_error "specify only one role operation"
+        ROLE_ACTION="$1"
+        if [[ "$1" == --set-role ]]; then
+          ROLE_VALUE="${2:?missing value for --set-role}"
           shift
-          ;;
-        *)
-          echo "error: unsupported --review-flag '$flag' (expected --uncommitted, --base <branch>, or --commit <sha>)" >&2
+        fi
+        shift ;;
+      --scope) ROLE_SCOPE="${2:?missing value for --scope}"; shift 2 ;;
+      --role) ROLE="${2:?missing value for --role}"; shift 2 ;;
+      --stage) STAGE="${2:?missing value for --stage}"; shift 2 ;;
+      --cwd) CWD="${2:?missing value for --cwd}"; CWD_SET=1; shift 2 ;;
+      --model) MODEL="${2:?missing value for --model}"; MODEL_CLI_SET=1; shift 2 ;;
+      --effort) EFFORT="${2:?missing value for --effort}"; EFFORT_CLI_SET=1; shift 2 ;;
+      --sandbox) SANDBOX="${2:?missing value for --sandbox}"; SANDBOX_SET=1; shift 2 ;;
+      --worktree) WORKTREE=1; shift ;;
+      --add-dir) ADD_DIRS+=("${2:?missing value for --add-dir}"); shift 2 ;;
+      --session)
+        SESSION_ID="${2-}"
+        uuid_pattern='^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+        if [[ ! "$SESSION_ID" =~ $uuid_pattern ]]; then
+          echo "error: invalid --session value '$SESSION_ID' (expected an 8-4-4-4-12 hex UUID)" >&2
           exit 2
-          ;;
-      esac
-      ;;
-    --out) OUT_FILE="${2:?missing value for --out}"; OUT_USER_SET=1; shift 2 ;;
-    --log) LOG_FILE="${2:?missing value for --log}"; shift 2 ;;
-    --prompt) PROMPT="${2:?missing value for --prompt}"; PROMPT_SET=1; shift 2 ;;
-    --label) LABEL="${2:?missing value for --label}"; shift 2 ;;
-    --task) TASK_NAME="${2:?missing value for --task}"; shift 2 ;;
-    --require-git-repo) SKIP_GIT_CHECK=0; shift ;;
-    -h|--help) usage; exit 0 ;;
-    *) echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
-  esac
-done
+        fi
+        shift 2
+        ;;
+      --review-flag)
+        if [[ ${#REVIEW_SELECTOR[@]} -gt 0 ]]; then
+          echo "error: --review-flag may only be specified once" >&2
+          exit 2
+        fi
+        flag="${2:?missing value for --review-flag}"
+        shift 2
+        case "$flag" in
+          --uncommitted)
+            REVIEW_SELECTOR=("--uncommitted")
+            ;;
+          --base|--commit)
+            if [[ $# -lt 1 || -z "$1" || "$1" == -* ]]; then
+              echo "error: missing or invalid argument for $flag" >&2
+              exit 2
+            fi
+            REVIEW_SELECTOR=("$flag" "$1")
+            shift
+            ;;
+          *)
+            echo "error: unsupported --review-flag '$flag' (expected --uncommitted, --base <branch>, or --commit <sha>)" >&2
+            exit 2
+            ;;
+        esac
+        ;;
+      --out) OUT_FILE="${2:?missing value for --out}"; OUT_USER_SET=1; shift 2 ;;
+      --log) LOG_FILE="${2:?missing value for --log}"; shift 2 ;;
+      --prompt) PROMPT="${2:?missing value for --prompt}"; PROMPT_SET=1; shift 2 ;;
+      --label) LABEL="${2:?missing value for --label}"; shift 2 ;;
+      --task) TASK_NAME="${2:?missing value for --task}"; shift 2 ;;
+      --require-git-repo) SKIP_GIT_CHECK=0; shift ;;
+      -h|--help) usage; exit 0 ;;
+      *) echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
+    esac
+  done
 
-check_role_path "$CWD" --cwd
-if [[ "$CWD_SET" -eq 1 ]]; then
-  CWD_ABS="$(to_abs_raw "$CWD")"
-  if [[ -n "$ROLE_ACTION" ]]; then
-    CWD="$(normalize_role_path "$CWD_ABS")"
-  elif [[ ! -d "$CWD_ABS" ]]; then
-    echo "error: --cwd directory does not exist: $CWD" >&2
-    exit 2
+  check_role_path "$CWD" --cwd
+  if [[ "$CWD_SET" -eq 1 ]]; then
+    CWD_ABS="$(to_abs_raw "$CWD")"
+    if [[ -n "$ROLE_ACTION" ]]; then
+      CWD="$(normalize_role_path "$CWD_ABS")"
+    elif [[ ! -d "$CWD_ABS" ]]; then
+      echo "error: --cwd directory does not exist: $CWD" >&2
+      exit 2
+    else
+      CWD="$(resolve_existing_dir "$CWD_ABS")"
+    fi
   else
-    CWD="$(resolve_existing_dir "$CWD_ABS")"
+    CWD="$(pwd -P)"
   fi
-else
-  CWD="$(pwd -P)"
-fi
-check_role_path "$CWD" --cwd
+  check_role_path "$CWD" --cwd
 
-# Resume without --cwd belongs to the saved session, not the caller's project.
-LOOKUP_CWD="$CWD"
-if [[ "$MODE" == resume && "$CWD_SET" -eq 0 ]]; then LOOKUP_CWD=""; fi
+  # Resume without --cwd belongs to the saved session, not the caller's project.
+  LOOKUP_CWD="$CWD"
+  if [[ "$MODE" == resume && "$CWD_SET" -eq 0 ]]; then LOOKUP_CWD=""; fi
 
-STATE_DIR="$(resolve_state_root_dir)"
-CODEX_WORKER_ROLE="$(trim_env "${CODEX_WORKER_ROLE:-}")"
-if [[ -n "$ROLE" ]]; then
-  [[ -z "$ROLE_ACTION" ]] || role_error "--role is only valid for a run"
-  validate_role "$ROLE"
-  ROLE_SOURCE=cli
-elif [[ "$MODE" == resume && -n "$SESSION_ID" && -z "$ROLE_ACTION" ]]; then
-  restore_session_role
-fi
-if [[ -z "$ROLE" && -n "$CODEX_WORKER_ROLE" ]]; then
-  validate_role "$CODEX_WORKER_ROLE"
-  ROLE="$CODEX_WORKER_ROLE"
-  ROLE_SOURCE=env
-fi
-if [[ -n "$ROLE_ACTION" ]]; then
-  role_command
-  exit 0
-fi
-[[ -z "$ROLE_SCOPE" ]] || role_error "--scope requires a role operation"
-if [[ -z "$ROLE" ]]; then
-  resolve_role_file
-  read_roles
-  resolve_disk_role "$LOOKUP_CWD"
-fi
+  STATE_DIR="$(resolve_state_root_dir)"
+  CODEX_WORKER_ROLE="$(trim_env "${CODEX_WORKER_ROLE:-}")"
+  if [[ -n "$ROLE" ]]; then
+    [[ -z "$ROLE_ACTION" ]] || role_error "--role is only valid for a run"
+    validate_role "$ROLE"
+    ROLE_SOURCE=cli
+  elif [[ "$MODE" == resume && -n "$SESSION_ID" && -z "$ROLE_ACTION" ]]; then
+    restore_session_role
+  fi
+  if [[ -z "$ROLE" && -n "$CODEX_WORKER_ROLE" ]]; then
+    validate_role "$CODEX_WORKER_ROLE"
+    ROLE="$CODEX_WORKER_ROLE"
+    ROLE_SOURCE=env
+  fi
+  if [[ -n "$ROLE_ACTION" ]]; then
+    role_command
+    exit 0
+  fi
+  [[ -z "$ROLE_SCOPE" ]] || role_error "--scope requires a role operation"
+  if [[ -z "$ROLE" ]]; then
+    resolve_role_file
+    read_roles
+    resolve_disk_role "$LOOKUP_CWD"
+  fi
 
-if ! command -v codex >/dev/null 2>&1; then
-  echo "error: codex CLI not found in PATH" >&2
-  exit 127
-fi
+  CODEX_WORKER_SANDBOX="$(trim_env "${CODEX_WORKER_SANDBOX:-}")"
+  if [[ -n "$CODEX_WORKER_SANDBOX" ]]; then
+    validate_sandbox "$CODEX_WORKER_SANDBOX" CODEX_WORKER_SANDBOX
+  fi
+  if [[ "$SANDBOX_SET" -eq 1 ]]; then
+    validate_sandbox "$SANDBOX" --sandbox
+  elif [[ "$MODE" == exec ]]; then
+    case "$STAGE" in
+      plan|review) SANDBOX="read-only" ;;
+      *) SANDBOX="${CODEX_WORKER_SANDBOX:-workspace-write}" ;;
+    esac
+  fi
 
-case "$MODE" in
-  exec|resume|review) ;;
-  *)
-    echo "error: unsupported --mode '$MODE' (expected exec, resume, or review)" >&2
-    exit 2
-    ;;
-esac
+  if ! command -v codex >/dev/null 2>&1; then
+    echo "error: codex CLI not found in PATH" >&2
+    exit 127
+  fi
 
-if [[ -n "$STAGE" ]]; then
-  case "$STAGE" in
-    plan|frontend|backend|review|trim|imagegen) ;;
+  case "$MODE" in
+    exec|resume|review) ;;
     *)
-      echo "error: unsupported --stage '$STAGE' (expected plan|frontend|backend|review|trim|imagegen)" >&2
+      echo "error: unsupported --mode '$MODE' (expected exec, resume, or review)" >&2
       exit 2
       ;;
   esac
-fi
 
-if [[ "$WORKTREE" -eq 1 && "$MODE" != "exec" ]]; then
-  echo "error: --worktree is only supported in --mode exec" >&2
-  exit 2
-fi
+  if [[ -n "$STAGE" ]]; then
+    case "$STAGE" in
+      plan|frontend|backend|review|trim|imagegen) ;;
+      *)
+        echo "error: unsupported --stage '$STAGE' (expected plan|frontend|backend|review|trim|imagegen)" >&2
+        exit 2
+        ;;
+    esac
+  fi
 
-if [[ ${#ADD_DIRS[@]} -gt 0 && "$MODE" != "exec" ]]; then
-  echo "error: --add-dir is only supported in --mode exec" >&2
-  exit 2
-fi
-
-if [[ ${#REVIEW_SELECTOR[@]} -gt 0 && "$MODE" != "review" ]]; then
-  echo "error: --review-flag is only supported in --mode review" >&2
-  exit 2
-fi
-
-if [[ "$MODE" == "resume" ]]; then
-  if [[ -z "$SESSION_ID" ]]; then
-    echo "error: --session <id> is required for --mode resume (prevents Codex --last from silently starting a new thread when no matching session exists)" >&2
+  if [[ "$WORKTREE" -eq 1 && "$MODE" != "exec" ]]; then
+    echo "error: --worktree is only supported in --mode exec" >&2
     exit 2
   fi
-elif [[ -n "$SESSION_ID" ]]; then
-  echo "error: --session is only supported in --mode resume" >&2
-  exit 2
-fi
 
-TERM_GRACE_MS="${CODEX_WORKER_TERM_GRACE_MS:-3000}"
-# Strip leading zeroes before length and base-10 arithmetic checks.
-TERM_GRACE_MS="${TERM_GRACE_MS#"${TERM_GRACE_MS%%[!0]*}"}"
-TERM_GRACE_MS="${TERM_GRACE_MS:-0}"
-if [[ "$TERM_GRACE_MS" == *[!0123456789]* || "${#TERM_GRACE_MS}" -gt 10 ]] ||
-   (( TERM_GRACE_MS > 2147483647 )); then
-  echo "error: CODEX_WORKER_TERM_GRACE_MS must be an integer from 0 to 2147483647" >&2
-  exit 2
-fi
-printf -v TERM_GRACE_SECONDS '%d.%03d' "$((TERM_GRACE_MS / 1000))" "$((TERM_GRACE_MS % 1000))"
-
-apply_stage_presets
-
-case "$SANDBOX" in
-  read-only|workspace-write|danger-full-access) ;;
-  *)
-    echo "error: unsupported --sandbox '$SANDBOX' (expected read-only|workspace-write|danger-full-access)" >&2
+  if [[ ${#ADD_DIRS[@]} -gt 0 && "$MODE" != "exec" ]]; then
+    echo "error: --add-dir is only supported in --mode exec" >&2
     exit 2
-    ;;
-esac
+  fi
 
-if [[ -n "$EFFORT" ]]; then
-  case "$EFFORT" in
-    low|medium|high|xhigh|max|ultra) ;;
-    *)
-      echo "error: unsupported --effort '$EFFORT' (expected low|medium|high|xhigh|max|ultra)" >&2
+  if [[ ${#REVIEW_SELECTOR[@]} -gt 0 && "$MODE" != "review" ]]; then
+    echo "error: --review-flag is only supported in --mode review" >&2
+    exit 2
+  fi
+
+  if [[ "$MODE" == "resume" ]]; then
+    if [[ -z "$SESSION_ID" ]]; then
+      echo "error: --session <id> is required for --mode resume (prevents Codex --last from silently starting a new thread when no matching session exists)" >&2
       exit 2
-      ;;
-  esac
-fi
-
-if [[ -n "$MODEL" && "$MODEL" == *$'\n'* ]]; then
-  echo "error: --model cannot contain newlines" >&2
-  exit 2
-fi
-
-TMP_BASE="${TMPDIR:-/tmp}"
-TMP_BASE="${TMP_BASE%/}"
-[[ -z "$TMP_BASE" ]] && TMP_BASE="/"
-TMP_BASE_ABS="$(to_abs_raw "$TMP_BASE")"
-if [[ ! -d "$TMP_BASE_ABS" ]]; then
-  echo "error: temporary directory does not exist: $TMP_BASE" >&2
-  exit 2
-fi
-TMP_BASE="$(resolve_existing_dir "$TMP_BASE_ABS")"
-
-# Capture prompt into a temp file to avoid CLI flag injection (e.g. prompts starting with '-')
-# and OS argv length limits on large stdin inputs.
-PROMPT_FILE="$(mktemp "${TMP_BASE}/codex-prompt.XXXXXX")"
-CLEANUP_FILES+=("$PROMPT_FILE")
-HAS_PROMPT=0
-
-if [[ "$PROMPT_SET" -eq 1 ]]; then
-  printf '%s' "$PROMPT" >"$PROMPT_FILE"
-  if [[ -s "$PROMPT_FILE" ]]; then
-    HAS_PROMPT=1
-  fi
-elif [[ ! -t 0 ]]; then
-  cat >"$PROMPT_FILE"
-  if [[ -s "$PROMPT_FILE" ]]; then
-    HAS_PROMPT=1
-  fi
-fi
-
-if [[ "$MODE" == "review" ]]; then
-  if [[ ${#REVIEW_SELECTOR[@]} -gt 0 && "$HAS_PROMPT" -eq 1 ]]; then
-    echo "error: codex exec review does not allow combining --review-flag (${REVIEW_SELECTOR[*]}) with a custom prompt; omit --prompt for built-in scoped review, omit --review-flag for custom review instructions, or use --mode exec --sandbox read-only for scoped custom audits" >&2
-    exit 2
-  fi
-  if [[ ${#REVIEW_SELECTOR[@]} -eq 0 && "$HAS_PROMPT" -eq 0 ]]; then
-    REVIEW_SELECTOR=("--uncommitted")
-  fi
-else
-  if [[ "$HAS_PROMPT" -eq 0 ]]; then
-    echo "error: non-empty --prompt or stdin prompt is required for --mode $MODE" >&2
-    exit 2
-  fi
-fi
-
-if [[ "$OUT_USER_SET" -eq 1 ]]; then
-  OUT_ABS="$(to_abs_raw "$OUT_FILE")"
-  if [[ -d "$OUT_ABS" ]]; then
-    echo "error: --out must be a file path, not a directory: $OUT_FILE" >&2
-    exit 2
-  fi
-  mkdir -p -- "$(dirname -- "$OUT_ABS")"
-  OUT_FILE="$(resolve_abs_path "$OUT_ABS")"
-  if [[ -d "$OUT_FILE" ]]; then
-    echo "error: --out must be a file path, not a directory: $OUT_FILE" >&2
-    exit 2
-  fi
-  RUN_OUT_FILE="$(mktemp "${TMP_BASE}/codex-run-out.XXXXXX")"
-  CLEANUP_FILES+=("$RUN_OUT_FILE")
-else
-  OUT_FILE="$(mktemp "${TMP_BASE}/codex-out.XXXXXX")"
-  RUN_OUT_FILE="$OUT_FILE"
-fi
-
-LOG_USER_SET=0
-if [[ -z "$LOG_FILE" ]]; then
-  LOG_FILE="$(mktemp "${TMP_BASE}/codex-log.XXXXXX")"
-else
-  LOG_USER_SET=1
-  LOG_ABS="$(to_abs_raw "$LOG_FILE")"
-  if [[ -d "$LOG_ABS" ]]; then
-    echo "error: --log must be a file path, not a directory: $LOG_FILE" >&2
-    exit 2
-  fi
-  mkdir -p -- "$(dirname -- "$LOG_ABS")"
-  LOG_FILE="$(resolve_abs_path "$LOG_ABS")"
-  if [[ -d "$LOG_FILE" ]]; then
-    echo "error: --log must be a file path, not a directory: $LOG_FILE" >&2
-    exit 2
-  fi
-fi
-
-# Guard against --out and --log colliding via identical path, symlink (existing or dangling),
-# hardlink, or case-insensitive filesystem alias before truncating LOG_FILE.
-FINAL_OUT="$(resolve_final_path "$OUT_FILE")"
-FINAL_LOG="$(resolve_final_path "$LOG_FILE")"
-if [[ "$OUT_FILE" == "$LOG_FILE" || "$FINAL_OUT" == "$FINAL_LOG" ]]; then
-  echo "error: --out and --log must point to different files ($FINAL_OUT)" >&2
-  exit 2
-fi
-if [[ -e "$OUT_FILE" && -e "$LOG_FILE" && "$OUT_FILE" -ef "$LOG_FILE" ]]; then
-  echo "error: --out and --log resolve to the same file ($OUT_FILE)" >&2
-  exit 2
-fi
-if [[ "$LOG_USER_SET" -eq 1 && ! -e "$LOG_FILE" && ! -L "$LOG_FILE" ]]; then
-  : >"$LOG_FILE"
-  if [[ -e "$OUT_FILE" && "$OUT_FILE" -ef "$LOG_FILE" ]]; then
-    rm -f -- "$LOG_FILE"
-    echo "error: --out and --log resolve to the same file on this filesystem ($OUT_FILE)" >&2
-    exit 2
-  fi
-fi
-
-COMMON_OPTS=()
-[[ "$SKIP_GIT_CHECK" -eq 1 ]] && COMMON_OPTS+=(--skip-git-repo-check)
-COMMON_OPTS+=(-o "$RUN_OUT_FILE")
-[[ -n "$MODEL" ]] && COMMON_OPTS+=(-m "$MODEL")
-[[ -n "$EFFORT" ]] && COMMON_OPTS+=(-c "model_reasoning_effort=\"$EFFORT\"")
-
-CMD=(codex exec --color never)
-
-case "$MODE" in
-  exec)
-    CMD+=("${COMMON_OPTS[@]}" -s "$SANDBOX" -C "$CWD")
-    [[ "$WORKTREE" -eq 1 ]] && CMD+=(--worktree)
-    if [[ ${#ADD_DIRS[@]} -gt 0 ]]; then
-      for d in "${ADD_DIRS[@]}"; do
-        CMD+=(--add-dir "$(resolve_abs_path "$d")")
-      done
     fi
-    CMD+=(-)
-    ;;
-  resume)
-    [[ "$CWD_SET" -eq 1 ]] && CMD+=(-C "$CWD")
-    [[ "$SANDBOX_SET" -eq 1 ]] && CMD+=(-s "$SANDBOX")
-    CMD+=(resume "${COMMON_OPTS[@]}" "$SESSION_ID" -)
-    ;;
-  review)
-    # Enforce strict read-only sandbox before subcommand so user config cannot grant write access.
-    CMD+=(-s read-only review "${COMMON_OPTS[@]}")
-    # Override review_model too when --model is specified so local config cannot silently escalate tiers.
-    if [[ -n "$MODEL" ]]; then
-      ESCAPED_MODEL="$(toml_escape_string "$MODEL")"
-      CMD+=(-c "review_model=\"$ESCAPED_MODEL\"")
+  elif [[ -n "$SESSION_ID" ]]; then
+    echo "error: --session is only supported in --mode resume" >&2
+    exit 2
+  fi
+
+  TERM_GRACE_MS="${CODEX_WORKER_TERM_GRACE_MS:-3000}"
+  # Strip leading zeroes before length and base-10 arithmetic checks.
+  TERM_GRACE_MS="${TERM_GRACE_MS#"${TERM_GRACE_MS%%[!0]*}"}"
+  TERM_GRACE_MS="${TERM_GRACE_MS:-0}"
+  if [[ "$TERM_GRACE_MS" == *[!0123456789]* || "${#TERM_GRACE_MS}" -gt 10 ]] ||
+     (( TERM_GRACE_MS > 2147483647 )); then
+    echo "error: CODEX_WORKER_TERM_GRACE_MS must be an integer from 0 to 2147483647" >&2
+    exit 2
+  fi
+  printf -v TERM_GRACE_SECONDS '%d.%03d' "$((TERM_GRACE_MS / 1000))" "$((TERM_GRACE_MS % 1000))"
+
+  apply_stage_presets
+
+  if [[ -n "$EFFORT" ]]; then
+    case "$EFFORT" in
+      low|medium|high|xhigh|max|ultra) ;;
+      *)
+        echo "error: unsupported --effort '$EFFORT' (expected low|medium|high|xhigh|max|ultra)" >&2
+        exit 2
+        ;;
+    esac
+  fi
+
+  if [[ -n "$MODEL" && "$MODEL" == *$'\n'* ]]; then
+    echo "error: --model cannot contain newlines" >&2
+    exit 2
+  fi
+
+  TMP_BASE="${TMPDIR:-/tmp}"
+  TMP_BASE="${TMP_BASE%/}"
+  [[ -z "$TMP_BASE" ]] && TMP_BASE="/"
+  TMP_BASE_ABS="$(to_abs_raw "$TMP_BASE")"
+  if [[ ! -d "$TMP_BASE_ABS" ]]; then
+    echo "error: temporary directory does not exist: $TMP_BASE" >&2
+    exit 2
+  fi
+  TMP_BASE="$(resolve_existing_dir "$TMP_BASE_ABS")"
+
+  # Capture prompt into a temp file to avoid CLI flag injection (e.g. prompts starting with '-')
+  # and OS argv length limits on large stdin inputs.
+  PROMPT_FILE="$(mktemp "${TMP_BASE}/codex-prompt.XXXXXX")"
+  CLEANUP_FILES+=("$PROMPT_FILE")
+  HAS_PROMPT=0
+
+  if [[ "$PROMPT_SET" -eq 1 ]]; then
+    printf '%s' "$PROMPT" >"$PROMPT_FILE"
+    if [[ -s "$PROMPT_FILE" ]]; then
+      HAS_PROMPT=1
     fi
-    if [[ ${#REVIEW_SELECTOR[@]} -gt 0 ]]; then
-      CMD+=("${REVIEW_SELECTOR[@]}")
+  elif [[ ! -t 0 ]]; then
+    cat >"$PROMPT_FILE"
+    if [[ -s "$PROMPT_FILE" ]]; then
+      HAS_PROMPT=1
     fi
-    if [[ "$HAS_PROMPT" -eq 1 ]]; then
+  fi
+
+  if [[ "$MODE" == "review" ]]; then
+    if [[ ${#REVIEW_SELECTOR[@]} -gt 0 && "$HAS_PROMPT" -eq 1 ]]; then
+      echo "error: codex exec review does not allow combining --review-flag (${REVIEW_SELECTOR[*]}) with a custom prompt; omit --prompt for built-in scoped review, omit --review-flag for custom review instructions, or use --mode exec --sandbox read-only for scoped custom audits" >&2
+      exit 2
+    fi
+    if [[ ${#REVIEW_SELECTOR[@]} -eq 0 && "$HAS_PROMPT" -eq 0 ]]; then
+      REVIEW_SELECTOR=("--uncommitted")
+    fi
+  else
+    if [[ "$HAS_PROMPT" -eq 0 ]]; then
+      echo "error: non-empty --prompt or stdin prompt is required for --mode $MODE" >&2
+      exit 2
+    fi
+  fi
+
+  if [[ "$OUT_USER_SET" -eq 1 ]]; then
+    OUT_ABS="$(to_abs_raw "$OUT_FILE")"
+    if [[ -d "$OUT_ABS" ]]; then
+      echo "error: --out must be a file path, not a directory: $OUT_FILE" >&2
+      exit 2
+    fi
+    mkdir -p -- "$(dirname -- "$OUT_ABS")"
+    OUT_FILE="$(resolve_abs_path "$OUT_ABS")"
+    if [[ -d "$OUT_FILE" ]]; then
+      echo "error: --out must be a file path, not a directory: $OUT_FILE" >&2
+      exit 2
+    fi
+    RUN_OUT_FILE="$(mktemp "${TMP_BASE}/codex-run-out.XXXXXX")"
+    CLEANUP_FILES+=("$RUN_OUT_FILE")
+  else
+    OUT_FILE="$(mktemp "${TMP_BASE}/codex-out.XXXXXX")"
+    RUN_OUT_FILE="$OUT_FILE"
+  fi
+
+  LOG_USER_SET=0
+  if [[ -z "$LOG_FILE" ]]; then
+    LOG_FILE="$(mktemp "${TMP_BASE}/codex-log.XXXXXX")"
+  else
+    LOG_USER_SET=1
+    LOG_ABS="$(to_abs_raw "$LOG_FILE")"
+    if [[ -d "$LOG_ABS" ]]; then
+      echo "error: --log must be a file path, not a directory: $LOG_FILE" >&2
+      exit 2
+    fi
+    mkdir -p -- "$(dirname -- "$LOG_ABS")"
+    LOG_FILE="$(resolve_abs_path "$LOG_ABS")"
+    if [[ -d "$LOG_FILE" ]]; then
+      echo "error: --log must be a file path, not a directory: $LOG_FILE" >&2
+      exit 2
+    fi
+  fi
+
+  # Guard against --out and --log colliding via identical path, symlink (existing or dangling),
+  # hardlink, or case-insensitive filesystem alias before truncating LOG_FILE.
+  FINAL_OUT="$(resolve_final_path "$OUT_FILE")"
+  FINAL_LOG="$(resolve_final_path "$LOG_FILE")"
+  if [[ "$OUT_FILE" == "$LOG_FILE" || "$FINAL_OUT" == "$FINAL_LOG" ]]; then
+    echo "error: --out and --log must point to different files ($FINAL_OUT)" >&2
+    exit 2
+  fi
+  if [[ -e "$OUT_FILE" && -e "$LOG_FILE" && "$OUT_FILE" -ef "$LOG_FILE" ]]; then
+    echo "error: --out and --log resolve to the same file ($OUT_FILE)" >&2
+    exit 2
+  fi
+  if [[ "$LOG_USER_SET" -eq 1 && ! -e "$LOG_FILE" && ! -L "$LOG_FILE" ]]; then
+    : >"$LOG_FILE"
+    if [[ -e "$OUT_FILE" && "$OUT_FILE" -ef "$LOG_FILE" ]]; then
+      rm -f -- "$LOG_FILE"
+      echo "error: --out and --log resolve to the same file on this filesystem ($OUT_FILE)" >&2
+      exit 2
+    fi
+  fi
+
+  COMMON_OPTS=()
+  [[ "$SKIP_GIT_CHECK" -eq 1 ]] && COMMON_OPTS+=(--skip-git-repo-check)
+  COMMON_OPTS+=(-o "$RUN_OUT_FILE")
+  [[ -n "$MODEL" ]] && COMMON_OPTS+=(-m "$MODEL")
+  [[ -n "$EFFORT" ]] && COMMON_OPTS+=(-c "model_reasoning_effort=\"$EFFORT\"")
+
+  CMD=(codex exec --color never)
+
+  case "$MODE" in
+    exec)
+      CMD+=("${COMMON_OPTS[@]}" -s "$SANDBOX" -C "$CWD")
+      [[ "$WORKTREE" -eq 1 ]] && CMD+=(--worktree)
+      if [[ ${#ADD_DIRS[@]} -gt 0 ]]; then
+        for d in "${ADD_DIRS[@]}"; do
+          CMD+=(--add-dir "$(resolve_abs_path "$d")")
+        done
+      fi
       CMD+=(-)
-    fi
-    ;;
-esac
+      ;;
+    resume)
+      [[ "$CWD_SET" -eq 1 ]] && CMD+=(-C "$CWD")
+      [[ "$SANDBOX_SET" -eq 1 ]] && CMD+=(-s "$SANDBOX")
+      CMD+=(resume "${COMMON_OPTS[@]}" "$SESSION_ID" -)
+      ;;
+    review)
+      # Enforce strict read-only sandbox before subcommand so user config cannot grant write access.
+      CMD+=(-s read-only review "${COMMON_OPTS[@]}")
+      # Override review_model too when --model is specified so local config cannot silently escalate tiers.
+      if [[ -n "$MODEL" ]]; then
+        ESCAPED_MODEL="$(toml_escape_string "$MODEL")"
+        CMD+=(-c "review_model=\"$ESCAPED_MODEL\"")
+      fi
+      if [[ ${#REVIEW_SELECTOR[@]} -gt 0 ]]; then
+        CMD+=("${REVIEW_SELECTOR[@]}")
+      fi
+      if [[ "$HAS_PROMPT" -eq 1 ]]; then
+        CMD+=(-)
+      fi
+      ;;
+  esac
 
-if command -v setsid >/dev/null 2>&1; then
-  CMD=(setsid "${CMD[@]}")
-  CHILD_ISOLATED=1
-elif command -v perl >/dev/null 2>&1; then
-  CMD=(perl -e 'use POSIX qw(setsid); setsid() or die $!; exec @ARGV' "${CMD[@]}")
-  CHILD_ISOLATED=1
-elif command -v python3 >/dev/null 2>&1; then
-  CMD=(python3 -c 'import os,sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' "${CMD[@]}")
-  CHILD_ISOLATED=1
-fi
+  if command -v setsid >/dev/null 2>&1; then
+    CMD=(setsid "${CMD[@]}")
+    CHILD_ISOLATED=1
+  elif command -v perl >/dev/null 2>&1; then
+    CMD=(perl -e 'use POSIX qw(setsid); setsid() or die $!; exec @ARGV' "${CMD[@]}")
+    CHILD_ISOLATED=1
+  elif command -v python3 >/dev/null 2>&1; then
+    CMD=(python3 -c 'import os,sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' "${CMD[@]}")
+    CHILD_ISOLATED=1
+  fi
 
-CHILD_STDIN=/dev/null
-[[ "$HAS_PROMPT" -eq 1 ]] && CHILD_STDIN="$PROMPT_FILE"
-init_state_tracking
-# With job control off, the launch subshell inherits our PGID. It can become a session
-# leader in place, so setsid does not fork and $! identifies both the child and its PGID.
-set +m
-LOG_READY=1
-LAUNCHING=1
-(
-  CDPATH= cd -P -- "$CWD" && export CODEX_WORKER_ACTIVE=1 && exec "${CMD[@]}"
-) <"$CHILD_STDIN" >"$LOG_FILE" 2>&1 &
-CHILD_PID=$!
-LAUNCHING=0
-[[ -z "$PENDING_SIGNAL" ]] || terminate_child "$PENDING_SIGNAL"
-write_state_file "running" "" ""
-if wait "$CHILD_PID"; then
-  EXIT_CODE=0
-else
-  EXIT_CODE=$?
-fi
-CHILD_PID=""
+  CHILD_STDIN=/dev/null
+  [[ "$HAS_PROMPT" -eq 1 ]] && CHILD_STDIN="$PROMPT_FILE"
+  init_state_tracking
+  # With job control off, the launch subshell inherits our PGID. It can become a session
+  # leader in place, so setsid does not fork and $! identifies both the child and its PGID.
+  set +m
+  LOG_READY=1
+  LAUNCHING=1
+  (
+    CDPATH= cd -P -- "$CWD" && export CODEX_WORKER_ACTIVE=1 && exec "${CMD[@]}"
+  ) <"$CHILD_STDIN" >"$LOG_FILE" 2>&1 &
+  CHILD_PID=$!
+  LAUNCHING=0
+  [[ -z "$PENDING_SIGNAL" ]] || terminate_child "$PENDING_SIGNAL"
+  write_state_file "running" "" ""
+  if wait "$CHILD_PID"; then
+    EXIT_CODE=0
+  else
+    EXIT_CODE=$?
+  fi
+  CHILD_PID=""
 
-if [[ "$OUT_USER_SET" -eq 1 && $EXIT_CODE -eq 0 && -s "$RUN_OUT_FILE" ]]; then
-  cp -- "$RUN_OUT_FILE" "$OUT_FILE"
-fi
+  if [[ "$OUT_USER_SET" -eq 1 && $EXIT_CODE -eq 0 && -s "$RUN_OUT_FILE" ]]; then
+    cp -- "$RUN_OUT_FILE" "$OUT_FILE"
+  fi
 
-FINAL_STATUS="$([[ $EXIT_CODE -eq 0 ]] && echo "ok" || echo "failed")"
-emit_report "$FINAL_STATUS" "$EXIT_CODE"
-write_state_file "$FINAL_STATUS" "$EXIT_CODE" "$(iso_utc_now)"
+  FINAL_STATUS="$([[ $EXIT_CODE -eq 0 ]] && echo "ok" || echo "failed")"
+  emit_report "$FINAL_STATUS" "$EXIT_CODE"
+  write_state_file "$FINAL_STATUS" "$EXIT_CODE" "$(iso_utc_now)"
 
-if [[ $EXIT_CODE -ne 0 ]]; then
   exit "$EXIT_CODE"
-fi
+}
+
+main "$@"

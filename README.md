@@ -128,11 +128,11 @@ Once installed as a plugin, open **Codex Monitor** anytime from Antigravity's le
 
 | # | Mechanism | What Headache It Eliminates | Reference |
 | :-: | :--- | :--- | :--- |
-| **01** | **Zero-Noise Wrapper (`run_codex.sh`)** | Mechanically strips MCP/hook spam, prints only `-o` output, validates strict UUID on `resume`, blocks nested re-entry (`CODEX_WORKER_ACTIVE=1`), supports `--worktree`, and terminates the entire child process group (`TERM` → bounded `KILL`) before snapshotting dirty files. | [`run_codex.sh`](./skills/codex-worker/scripts/run_codex.sh) |
+| **01** | **Zero-Noise Wrapper (`run_codex.sh`)** | Mechanically strips MCP/hook spam, prints only `-o` output, validates strict UUID on `resume`, wraps execution in `main "$@"` (immune to mid-run script updates), blocks nested re-entry (`CODEX_WORKER_ACTIVE=1`), supports `--worktree`, and terminates the entire child process group (`TERM` → bounded `KILL`) before snapshotting dirty files. | [`run_codex.sh`](./skills/codex-worker/scripts/run_codex.sh) |
 | **02** | **Blind Planning + Max 1-Round Critique** | Sends **only** your raw goal + repo pointers (never Antigravity's draft) so Codex challenges assumptions instead of agreeing. Runs at most 1 critique round only on real structural disagreement. | [`plan.md`](./skills/codex-worker/references/plan.md) |
 | **03** | **One-Click Switchable Roles (`roles.md`)** | Switch roles anytime via Codex Monitor (`⇄`) or `run_codex.sh --swap-role` across 4 symmetric profiles: `standard` (AGY FE × Codex BE), `swapped` (Codex FE/UI × AGY BE), `supervisor` (Codex full-stack × AGY QA), and `codex-lead` (AGY full-stack × Codex architect/review) — stored independently in `roles.v1.tsv` (pure Bash 3.2 + Node). | [`roles.md`](./skills/codex-worker/references/roles.md) |
 | **04** | **Anti-Over-Defense & Test Budget** | Enforces single-boundary validation, zero speculative abstractions, and proportional high-signal tests (`smoke-only` vs `high-signal`), backed by mandatory `git diff --stat` checks and `resume` trim passes. | [`backend.md`](./skills/codex-worker/references/backend.md) |
-| **05** | **L0–L3 Review + Two-Speed Sign-Off** | Applies the `review.md` §1 L0 skip matrix, keeps multi-turn local UI/presentation polish fast with one consolidated closeout review while immediately gating all other non-L0 edits (frontend business/domain logic, backend/contracts/concurrency/scripts, standalone turns), scales effort to risk (`L1/L2 xhigh`, high-risk `L2 max`, approval-gated `L3`), and binds a fresh read-only `0 P0/P1` sign-off to the exact commit snapshot or push range (hard-capped at 2 rounds). | [`review.md`](./skills/codex-worker/references/review.md) |
+| **05** | **L0–L3 Review + Two-Speed Sign-Off** | Applies the `review.md` §1 L0 skip matrix, keeps multi-turn local UI/presentation polish fast with one consolidated closeout review while immediately gating all other non-L0 edits (frontend business/domain logic, backend/contracts/concurrency/scripts, standalone turns), grounds audits in static source reading + existing tests, scales effort to risk (`L1/R2 high`, `L2 R1 xhigh`, high-risk `L2 max`, approval-gated `L3`), keeps pre-existing `HEAD` edge cases as non-blocking `P2`, and binds a fresh read-only `0 P0/P1` sign-off to the exact commit snapshot or push range (hard-capped at 2 rounds). | [`review.md`](./skills/codex-worker/references/review.md) |
 | **06** | **Unified Batched `imagegen`** | Keeps visual direction, aspect ratios, and text negative space in Antigravity while batching raster creation through Codex `imagegen` and inspecting every asset before using it in code. | [`imagegen.md`](./skills/codex-worker/references/imagegen.md) |
 
 ---
@@ -141,12 +141,13 @@ Once installed as a plugin, open **Codex Monitor** anytime from Antigravity's le
 
 Standard skill calls pass `--effort` explicitly (when omitted, Codex inherits CLI config / model defaults). Default CLI examples omit `--model` to inherit `$CODEX_WORKER_MODEL` or `~/.codex/config.toml` — note that `run_codex.sh` does not block a separate high-cost Frontier model if your local config defaults to one, so set `CODEX_WORKER_MODEL` (or pass `--model <workhorse>`) when you want routine calls pinned to a Workhorse tier:
 
-> **Enforcement boundary**: `run_codex.sh` mechanically enforces argument/UUID validation, explicit `-s read-only` in `review`, `review_model` override when `--model` is passed, output collision safety, nested re-entry blocking, and process-group cleanup on cancel. Model tier approval, review round caps, file ownership isolation, and diff/image verification are workflow rules enforced by the Antigravity coordinator.
+> **Enforcement boundary**: `run_codex.sh` mechanically enforces argument/UUID validation, explicit `-s read-only` in `review` (plus a `read-only` default for `--mode exec --stage plan|review` even when `CODEX_WORKER_SANDBOX` is set, and never elevating `--mode resume` without explicit `--sandbox`), `review_model` override when `--model` is passed, output collision safety, nested re-entry blocking, and process-group cleanup on cancel. Model tier approval, review round caps, file ownership isolation, and diff/image verification are workflow rules enforced by the Antigravity coordinator.
 
 | Tier | Recommended Model | `--effort` | Typical Use & Policy |
 | :--- | :--- | :--- | :--- |
-| **Fast / Trim** | Workhorse (e.g. `gpt-6.3-astra` / `gpt-6.2-sol`) | `medium` | Targeted follow-ups, `resume` diff-trimming, batched `imagegen` |
-| **Standard / Blind Plan / L1–L2** | Workhorse (e.g. `gpt-6.3-astra` / `gpt-6.2-sol`) | `xhigh` (`high` optional for simple slices) | Default sweet spot on `gpt-6.3-astra`: frontend/backend features, blind architecture planning & 1-round critique, concurrency, L1/L2 review closeout |
+| **Fast / Trim / Targeted Fix** | Workhorse (e.g. `gpt-6.3-astra` / `gpt-6.2-sol`) | `medium` | Targeted fixes (`<=3` files / checklist), `resume` diff-trimming, batched `imagegen`, tiny R2 re-checks |
+| **Routine / L1 / R2** | Workhorse (e.g. `gpt-6.3-astra` / `gpt-6.2-sol`) | `high` | Default balanced tier: routine small/medium frontend & backend features, L1 routine review, Round 2 convergence re-check |
+| **Deep / Blind Plan / L2 R1** | Workhorse (e.g. `gpt-6.3-astra` / `gpt-6.2-sol`) | `xhigh` | Blind architecture planning & 1-round critique, complex architecture / cross-layer concurrency / large modules, L2 cross-module R1 closeout |
 | **High-Risk Plan / L2** | Workhorse (e.g. `gpt-6.3-astra` / `gpt-6.2-sol`) | `max` | Irreversible migrations/auth/sync planning, hardest race/algorithm fixes, high-risk auth/billing/release audits |
 | **Final Gate / L3** | Workhorse + `ultra`, or Frontier (e.g. `gpt-6.2-astra`) + `max` | `ultra` / `max` | High-stakes release audit or unsolved RCA — **explicit user approval required (or pre-approved via explicit Monitor preset), never auto-triggered** |
 
@@ -177,12 +178,12 @@ skills/codex-worker/scripts/run_codex.sh \
   --cwd /path/to/repo \
   --prompt "Perform a read-only architecture and failure-mode analysis..."
 
-# Isolated backend implementation in a managed Git worktree
+# Isolated backend implementation in a managed Git worktree (high default; xhigh for complex/large modules)
 skills/codex-worker/scripts/run_codex.sh \
   --mode exec \
   --sandbox workspace-write \
   --worktree \
-  --effort xhigh \
+  --effort high \
   --cwd /path/to/repo \
   --prompt "Implement backend/ under the agreed contract..."
 
@@ -216,7 +217,11 @@ Optional environment defaults (CLI flags always take precedence):
 
 ```bash
 export CODEX_WORKER_MODEL="gpt-6.3-astra"
-export CODEX_WORKER_EFFORT="xhigh"
+export CODEX_WORKER_EFFORT="high"
+# Optional default sandbox for non-read-only `exec` stages (default: workspace-write;
+# set danger-full-access when workflows need GPU/Blender, browser QA, or network —
+# `--mode review`, `--stage plan|review`, and `--mode resume` stay safely protected):
+# export CODEX_WORKER_SANDBOX="danger-full-access"
 ```
 
 ---

@@ -16,11 +16,16 @@ Before invoking Codex:
 1. Lock down **scope & writable paths** matching the active role (e.g., `backend/` under `standard`, `frontend/` under `swapped`, or explicit milestone paths under `supervisor`).
 2. Define a **minimal API / data contract** (endpoints, request/response shapes, status codes, error format) — and for `--stage frontend` tasks, lock explicit design tokens, layout/responsive constraints, and user-visible flows — so Codex does not invent speculative fallbacks.
 3. Choose the **reasoning effort** (`--effort`):
-   - `xhigh` (default): standard frontend/backend features, CRUD/business logic, migrations, complex architecture, concurrency/transactions, and tricky root-cause debugging (best quality-to-cost sweet spot on `gpt-6.3-astra`; `high` is optional for simple bounded slices).
-   - `max`: the hardest race conditions, distributed/algorithmic problems, or high-risk migrations.
-   - `medium`: small targeted follow-ups and `resume` trim passes.
+   - `high` (default): routine small/medium frontend or backend features, CRUD/business logic, standard components, and migrations.
+   - `xhigh`: complex architecture, cross-layer concurrency/state machines, security/auth boundaries, tricky root-cause debugging, or large multi-module implementations.
+   - `max`: the hardest race conditions, distributed/algorithmic problems, or irreversible high-risk migrations.
+   - `medium`: targeted small fixes (`<=3` files or an explicit fix checklist) and `resume` trim passes.
    - Never pass `ultra` without explicit user approval (`run_codex.sh` accepts `low|medium|high|xhigh|max|ultra` only).
-4. Set an explicit **test budget**:
+4. Choose the **sandbox mode** (`--sandbox`):
+   - Default is `workspace-write` (or `$CODEX_WORKER_SANDBOX` when set for non-read-only `exec` stages).
+   - Pass `--sandbox danger-full-access` (or omit `--sandbox` when `$CODEX_WORKER_SANDBOX=danger-full-access`) for write/run tasks that legitimately need host resources blocked by OS sandboxes — such as Blender/Metal/GPU rendering, browser/Playwright runners, local daemon/network access, package installs, or external tool caches.
+   - `--mode exec --stage plan|review` and `--mode review` mechanically default/lock to `read-only` and never elevate via `$CODEX_WORKER_SANDBOX`; `--mode resume` without `--sandbox` preserves the resumed session's sandbox (pass `--sandbox read-only` explicitly when resuming a read-only planning/review thread).
+5. Set an explicit **test budget**:
    - `smoke-only`: prototype or small change — run existing checks + 1 happy-path smoke check.
    - `high-signal` (default for production features): core business rules, real boundary errors, and main integration path only.
 
@@ -43,6 +48,9 @@ ANTI-BLOAT & ENGINEERING GUARDRAILS (STRICT):
    - Do NOT write tests for language/framework behavior, trivial getters/setters, or heavy-mock tests that only assert mock return values.
    - Write ONLY concise, high-signal tests covering core business rules, real failure modes, and key end-to-end API behavior.
    - Keep total test code concise and proportional to production code.
+4. Frontend / UI verification split (include verbatim for `--stage frontend` tasks):
+   - Focus strictly on clean UI implementation plus static checks (typecheck/lint), targeted unit tests, and clean build/compile.
+   - Do NOT spend time spinning up mock pages, headless browsers, or iOS/desktop simulators for manual visual QA sweeps (unless the contract explicitly asks to fix a specific automated UI test); real browser/host/device visual QA is owned exclusively by Antigravity after delivery so we never pay double QA latency.
 
 HANDOFF REPORT (keep concise):
 - Files created/modified
@@ -59,9 +67,11 @@ After `run_codex.sh` returns:
    - Unexpected new files outside the agreed backend/module scope
    - Test line count wildly exceeding implementation line count without justification
    - Repeated `if x is None` / `try/except Exception` wrappers inside internal helpers
-3. **Act on bloat immediately**:
-   - Small excess: trim directly before integrating under Standard Split (in Supervisor Mode §4, send a targeted `--mode resume` trim to Codex instead unless the user approves direct edits).
-   - Substantial excess or contract drift: call `<skill_dir>/scripts/run_codex.sh --mode resume --session <session_id> --cwd "<cwd_from_round_1>" --effort medium` with exact instructions on what to strip or align (pass the exact `cwd:` printed in Round 1 — i.e., the created worktree path if `--worktree` was used, never the main repo path).
+3. **Act on bloat & control `--mode resume` context bloat**:
+   - Small excess or clear review micro-fixes (`<=30` lines of logic/state cleanup): trim or close directly when Antigravity is authorized to edit under `standard` or `swapped` (in Supervisor Mode §4, delegate to Codex unless the user approves direct edits).
+   - Substantial excess or contract drift:
+     - Use `<skill_dir>/scripts/run_codex.sh --mode resume --session <session_id> --cwd "<cwd_from_round_1>" --effort medium` **only when** the prior session is still lean (e.g., `<150k` tokens) and needs active in-thread context (pass the exact `cwd:` printed in Round 1 — i.e., the created worktree path if `--worktree` was used, never the main repo path).
+     - When the prior session context is already bloated (`>150k` tokens) and the rework scope is explicit (`<=3` files or a clear checklist), open a **fresh short-prompt `--mode exec --stage <same_stage> --cwd "<cwd_from_round_1>" --effort medium`** (preserving the original worktree path if Round 1 used `--worktree`) instead of replaying 200k–360k tokens via `resume`.
 4. Run the real backend + frontend integration check yourself (and inspect rendered UI in a real browser/preview whenever Codex edited frontend files) before reporting completion to the user.
 5. **Interrupted or missing-summary recovery**: If `run_codex.sh` exits `interrupted` or fails before writing `-o`, check the reported `cwd:` (worktree path), `session_id:`, and `--- WORKTREE CHANGES ---` (`git -C <cwd> diff --stat`) **before** re-running anything. If the code edits are already complete on disk, verify and review that diff directly instead of spending another Codex turn; if only partially done, resume with `--mode resume --session <session_id> --cwd "<cwd>"` and explicitly tell Codex to inspect existing uncommitted changes first and finish only the remaining work without redoing completed edits.
 

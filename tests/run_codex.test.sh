@@ -16,7 +16,7 @@ trap 'rm -rf -- "$TMP_ROOT"' EXIT
 export TMPDIR="$TMP_ROOT"
 # Disable state tracking by default so unrelated tests never write to user state directories.
 export CODEX_WORKER_STATE_DIR=off
-unset CODEX_WORKER_ROLE CODEX_WORKER_ROLES_FILE CODEX_WORKER_PRESETS_FILE
+unset CODEX_WORKER_ROLE CODEX_WORKER_ROLES_FILE CODEX_WORKER_PRESETS_FILE CODEX_WORKER_SANDBOX
 
 FAKE_BIN="$TMP_ROOT/bin"
 WORK_REPO="$TMP_ROOT/repo"
@@ -60,6 +60,18 @@ echo "session id: 11111111-2222-3333-4444-555555555555"
 
 if [[ -n "${MOCK_CODEX_WRITE_FILE:-}" ]]; then
   printf 'partial edit before interrupt\n' >"$MOCK_CODEX_WRITE_FILE"
+fi
+if [[ "${MOCK_CODEX_HOT_RELOAD:-0}" == "1" ]]; then
+  # The wrapper publishes running just before wait. Keep the child alive until then.
+  for _ in {1..100}; do
+    if grep -q '"status": "running"' "$CODEX_WORKER_STATE_DIR"/*.json 2>/dev/null; then
+      sleep 0.05
+      # Overwrite the open inode. A rename would leave Bash reading the old file.
+      cat "$TMPDIR/hot-reload.next" >"$TMPDIR/hot-reload-run_codex.sh"
+      break
+    fi
+    sleep 0.05
+  done
 fi
 if [[ -n "${MOCK_CODEX_NESTED_WRAPPER:-}" ]]; then
   nested_status=0
@@ -248,13 +260,43 @@ OUT_1C="$(
 assert_contains "$(cat "$ARGS_1C")" "PWD=$CALLER_DIR/-" "--cwd '-' resolves literal directory instead of OLDPWD"
 assert_contains "$OUT_1C" "status: ok (exit 0)" "--cwd '-' succeeds"
 
+# 1c. Sandbox defaults must agree with the recorded state, including an omitted resume override.
+assert_sandbox() {
+  local name="$1" env_value="$2" expected="$3"
+  local base="$TMP_ROOT/sandbox-$name"
+  shift 3
+  PATH="$FAKE_BIN:$PATH" MOCK_CODEX_ARGS_FILE="$base.args" \
+    CODEX_WORKER_STATE_DIR="$base" CODEX_WORKER_SANDBOX="$env_value" \
+    bash "$WRAPPER" --cwd "$WORK_REPO" --prompt "Check sandbox" "$@" >/dev/null
+  if [[ -n "$expected" ]]; then
+    assert_adjacent_args "$base.args" -s "$expected" "$name passes -s $expected"
+  else
+    assert_not_line "$(cat "$base.args")" "ARG=-s" "$name omits -s"
+  fi
+  assert_contains "$(cat "$base"/*.json)" "\"sandbox\": \"$expected\"" "$name records sandbox in state"
+}
+
+assert_sandbox default danger-full-access danger-full-access
+assert_sandbox backend danger-full-access danger-full-access --stage backend
+assert_sandbox frontend read-only read-only --stage frontend
+assert_sandbox trim workspace-write workspace-write --stage trim
+assert_sandbox trimmed '  danger-full-access  ' danger-full-access
+assert_sandbox blank '   ' workspace-write
+assert_sandbox cli-read danger-full-access read-only --sandbox read-only
+assert_sandbox cli-write danger-full-access workspace-write --sandbox workspace-write
+assert_sandbox plan danger-full-access read-only --stage plan
+assert_sandbox review-stage danger-full-access read-only --stage review
+assert_sandbox explicit-plan danger-full-access workspace-write --stage plan --sandbox workspace-write
+assert_sandbox review-mode danger-full-access read-only --mode review --sandbox danger-full-access
+assert_sandbox resume danger-full-access '' --mode resume --session 11111111-2222-3333-4444-555555555555
+
 # 2. resume mode: requires --session, passes -C/-s before subcommand, env defaults, stdin prompt
 ARGS_2="$TMP_ROOT/args2.txt"
 STDIN_2="$TMP_ROOT/stdin2.txt"
 OUT_2="$(
   printf 'Trim bloated tests' | \
   PATH="$FAKE_BIN:$PATH" MOCK_CODEX_ARGS_FILE="$ARGS_2" MOCK_CODEX_STDIN_FILE="$STDIN_2" \
-  CODEX_WORKER_MODEL="gpt-6.2-sol" CODEX_WORKER_EFFORT="medium" \
+  CODEX_WORKER_MODEL="gpt-6.2-sol" CODEX_WORKER_EFFORT="medium" CODEX_WORKER_SANDBOX=danger-full-access \
   bash "$WRAPPER" --mode resume --session "11111111-2222-3333-4444-555555555555" --cwd "$WORK_REPO" --sandbox read-only
 )"
 ARGS_2_CONTENT="$(cat "$ARGS_2")"
@@ -293,7 +335,7 @@ assert_contains "$OUT_2B" "cwd: /original/session/repo" "resume reports workdir 
 # 4. review mode (scoped): omits prompt, enforces -s read-only, overrides review_model
 ARGS_3="$TMP_ROOT/args3.txt"
 OUT_3="$(
-  PATH="$FAKE_BIN:$PATH" MOCK_CODEX_ARGS_FILE="$ARGS_3" \
+  PATH="$FAKE_BIN:$PATH" MOCK_CODEX_ARGS_FILE="$ARGS_3" CODEX_WORKER_SANDBOX=danger-full-access \
   bash "$WRAPPER" \
     --mode review \
     --model gpt-6.2-sol \
@@ -484,6 +526,8 @@ ERR_EFFORT="$(PATH="$FAKE_BIN:$PATH" bash "$WRAPPER" --cwd "$WORK_REPO" --effort
 RC_EFFORT=$?
 ERR_SANDBOX="$(PATH="$FAKE_BIN:$PATH" bash "$WRAPPER" --cwd "$WORK_REPO" --sandbox bogus --prompt "hi" 2>&1)"
 RC_SANDBOX=$?
+ERR_ENV_SANDBOX="$(PATH="$FAKE_BIN:$PATH" CODEX_WORKER_SANDBOX=bogus bash "$WRAPPER" --cwd "$WORK_REPO" --prompt "hi" 2>&1)"
+RC_ENV_SANDBOX=$?
 ERR_WT="$(PATH="$FAKE_BIN:$PATH" bash "$WRAPPER" --mode review --worktree --cwd "$WORK_REPO" </dev/null 2>&1)"
 RC_WT=$?
 ERR_DUP="$(PATH="$FAKE_BIN:$PATH" bash "$WRAPPER" --mode review --review-flag --base main --review-flag --uncommitted --cwd "$WORK_REPO" </dev/null 2>&1)"
@@ -495,6 +539,8 @@ assert_eq "$RC_EFFORT" "2" "rejects invalid --effort with exit 2"
 assert_contains "$ERR_EFFORT" "unsupported --effort" "prints effort error message"
 assert_eq "$RC_SANDBOX" "2" "rejects invalid --sandbox with exit 2"
 assert_contains "$ERR_SANDBOX" "unsupported --sandbox" "prints sandbox error message"
+assert_eq "$RC_ENV_SANDBOX" "2" "rejects invalid CODEX_WORKER_SANDBOX with exit 2"
+assert_contains "$ERR_ENV_SANDBOX" "CODEX_WORKER_SANDBOX" "identifies invalid sandbox environment variable"
 assert_eq "$RC_WT" "2" "rejects --worktree outside exec mode"
 assert_eq "$RC_DUP" "2" "rejects duplicate --review-flag"
 assert_eq "$RC_BADBASE" "2" "rejects flag-like value for --base"
@@ -629,6 +675,33 @@ UNWRITABLE_OUT="$(
   bash "$WRAPPER" --cwd "$WORK_REPO" --prompt "Still works"
 )"
 assert_contains "$UNWRITABLE_OUT" "status: ok (exit 0)" "unwritable state dir does not fail run"
+
+# 11b. An in-place plugin update during wait must not change the rest of this run.
+HOT_WRAPPER="$TMP_ROOT/hot-reload-run_codex.sh"
+HOT_STATE="$TMP_ROOT/hot-reload-runs"
+cp "$WRAPPER" "$HOT_WRAPPER"
+{
+  for _ in {1..70}; do echo '# hot reload padding shifts the script offsets'; done
+  cat "$WRAPPER"
+} >"$TMP_ROOT/hot-reload.next"
+HOT_RC=0
+PATH="$FAKE_BIN:$PATH" MOCK_CODEX_ARGS_FILE="$TMP_ROOT/hot-reload.args" MOCK_CODEX_HOT_RELOAD=1 \
+  CODEX_WORKER_STATE_DIR="$HOT_STATE" bash "$HOT_WRAPPER" --cwd "$WORK_REPO" --prompt "Hot reload" \
+  >"$TMP_ROOT/hot-reload.stdout" 2>"$TMP_ROOT/hot-reload.stderr" || HOT_RC=$?
+assert_eq "$(cmp -s "$HOT_WRAPPER" "$TMP_ROOT/hot-reload.next" && echo updated)" "updated" "mock rewrote the running wrapper"
+assert_eq "$HOT_RC" "0" "hot reload preserves exit code"
+assert_eq "$(cat "$TMP_ROOT/hot-reload.stderr")" "" "hot reload emits no stderr or command not found errors"
+assert_eq "$(tail -n 2 "$TMP_ROOT/hot-reload.stdout")" $'--- FINAL REPORT ---\nCLEAN REPORT BODY' "hot reload preserves the full report"
+HOT_JSON="$(cat "$HOT_STATE"/*.json)"
+assert_contains "$HOT_JSON" '"status": "ok"' "hot reload finalizes state"
+assert_contains "$HOT_JSON" '"exitCode": 0' "hot reload records exit code"
+if command -v node >/dev/null 2>&1; then
+  HOT_CHECK="$(node -e '
+    const state = JSON.parse(require("fs").readFileSync(0, "utf8"));
+    console.log(state.childPid === null && Number.isFinite(Date.parse(state.finishedAt)));
+  ' <<<"$HOT_JSON")"
+  assert_eq "$HOT_CHECK" "true" "hot reload writes valid terminal JSON with a finish time and no child"
+fi
 
 # 12. Stage & presets.json resolution tests
 PRESETS_TEST_DIR="$TMP_ROOT/presets-root"
@@ -785,8 +858,9 @@ git -C "$ROLE_REPO" worktree add -q --detach "$ROLE_WT"
 mkdir "$ROLE_WT/src"
 
 role_cli() {
+  # Role operations ignore invalid run-only settings.
   PATH="$ROLE_BIN" CODEX_WORKER_STATE_DIR="$TMP_ROOT/roles/runs" CODEX_WORKER_ROLES_FILE="$ROLE_FILE" \
-    /bin/bash "$WRAPPER" "$@"
+    CODEX_WORKER_SANDBOX=bogus /bin/bash "$WRAPPER" "$@"
 }
 
 assert_eq "$(TMPDIR="$TMP_ROOT/missing" role_cli --get-role)" \

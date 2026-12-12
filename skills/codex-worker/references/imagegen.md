@@ -19,12 +19,12 @@ Centralizing raster creation in Codex keeps visual quality consistent across a p
 ## Command Template
 
 ```bash
-# Omit --model to inherit $CODEX_WORKER_MODEL or ~/.codex/config.toml (pass --model <name> only if needed)
+# Omit --model to inherit $CODEX_WORKER_MODEL or ~/.codex/config.toml (pass --model <name> only if needed);
+# inherits $CODEX_WORKER_SANDBOX or defaults to workspace-write (pass --sandbox danger-full-access if OS sandbox blocks imagegen or cross-dir copy)
 <skill_dir>/scripts/run_codex.sh \
   --stage imagegen \
   --cwd /path/to/project \
   --effort medium \
-  --sandbox workspace-write \
   --prompt "Use your image generation tool to create the following images. Copy each generated PNG into ./public/images/<name>.png and print its absolute path and dimensions:
 1. hero-bg — <subject, style, lighting, composition, 16:9, negative space on left for headline, no text, no watermark>
 2. <name> — <detailed prompt>"
