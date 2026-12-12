@@ -48,9 +48,10 @@ ANTI-BLOAT & ENGINEERING GUARDRAILS (STRICT):
    - Do NOT write tests for language/framework behavior, trivial getters/setters, or heavy-mock tests that only assert mock return values.
    - Write ONLY concise, high-signal tests covering core business rules, real failure modes, and key end-to-end API behavior.
    - Keep total test code concise and proportional to production code.
-4. Frontend / UI verification split (include verbatim for `--stage frontend` tasks):
-   - Focus strictly on clean UI implementation plus static checks (typecheck/lint), targeted unit tests, and clean build/compile.
-   - Do NOT spend time spinning up mock pages, headless browsers, or iOS/desktop simulators for manual visual QA sweeps (unless the contract explicitly asks to fix a specific automated UI test); real browser/host/device visual QA is owned exclusively by Antigravity after delivery so we never pay double QA latency.
+4. Frontend / UI visual self-check boundary (include verbatim for `--stage frontend` tasks):
+   - Focus on clean UI implementation plus static checks (typecheck/lint), targeted unit tests, and clean build/compile.
+   - For genuine visual/layout/design tasks, you MAY run **1 bounded visual self-check pass** using the project's existing preview or dev server (capture 1–3 key viewport/state screenshots, inspect via `view_image`, fix obvious visual defects once, and list screenshot paths in your handoff) so Codex's visual craft stays sharp.
+   - Do NOT build heavyweight ad-hoc mock shells/apps from scratch, do NOT run multi-step heavy iOS/desktop simulator end-to-end sweeps (Antigravity owns full host/device QA), do NOT loop through repeated screenshot micro-tweaks, and skip screenshots completely for logic-only/state-only frontend edits.
 
 HANDOFF REPORT (keep concise):
 - Files created/modified
