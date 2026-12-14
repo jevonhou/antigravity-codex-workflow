@@ -37,7 +37,7 @@
   <g id="planning">
     <rect x="48" y="172" width="348" height="88" rx="10" fill="#161920" stroke="#FFFFFF" stroke-width="1" stroke-opacity="0.10"/>
     <text x="68" y="208" fill="#F8FAFC" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Source Han Sans SC', -apple-system, sans-serif" font-size="17" font-weight="700">双盲规划与接口契约</text>
-    <text x="68" y="235" fill="#94A3B8" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Source Han Sans SC', -apple-system, sans-serif" font-size="14" font-weight="400">锁定数据结构与边界 · 独立推演防附和</text>
+    <text x="68" y="235" fill="#94A3B8" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Source Han Sans SC', -apple-system, sans-serif" font-size="14" font-weight="400">锁定数据结构与边界 · 独立推演防锚定</text>
   </g>
 
   <g id="roles">
@@ -107,8 +107,8 @@
     <rect x="1006" y="326" width="226" height="138" rx="10" fill="#161920" stroke="#FFFFFF" stroke-width="1" stroke-opacity="0.10"/>
     <text x="1026" y="355" letter-spacing="0.55" fill="#4B8BFF" font-family="'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace" font-size="11.5" font-weight="600">UNIFIED PIPELINE</text>
     <text x="1026" y="387" fill="#F8FAFC" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Source Han Sans SC', -apple-system, sans-serif" font-size="17" font-weight="700">统一批量出图</text>
-    <text x="1026" y="415" fill="#94A3B8" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Source Han Sans SC', -apple-system, sans-serif" font-size="13.5" font-weight="400">Antigravity 把控审美构图</text>
-    <text x="1026" y="438" fill="#94A3B8" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Source Han Sans SC', -apple-system, sans-serif" font-size="13.5" font-weight="400">一次打包生成 · 实看验收</text>
+    <text x="1026" y="415" fill="#94A3B8" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Source Han Sans SC', -apple-system, sans-serif" font-size="13.5" font-weight="400">统一视觉规范 · 批量生成</text>
+    <text x="1026" y="438" fill="#94A3B8" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Source Han Sans SC', -apple-system, sans-serif" font-size="13.5" font-weight="400">直落目标目录 · 实看验收</text>
   </g>
 
   <g id="notes">

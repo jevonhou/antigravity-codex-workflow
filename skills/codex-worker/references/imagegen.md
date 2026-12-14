@@ -1,6 +1,6 @@
 # Unified Raster Image Generation (`imagegen`)
 
-Under the default role, Antigravity owns visual direction (style, composition, aspect ratio, color palette, and typography negative space) — and under `swapped` / `supervisor` ([roles.md](./roles.md)), reviews and approves Codex's visual brief — while routing raster image generation and editing (single or batch) through Codex's built-in `imagegen` tool instead of mixing generators. Respect the user's explicit request if they ask for Antigravity's native generator, and fall back gracefully if `codex` or `imagegen` is unavailable on their account.
+Lock a shared visual brief upfront (style, composition, aspect ratio, color palette, and typography negative space — led by whichever model owns UI/visual design under the active profile in [roles.md](./roles.md)) and route raster image generation and editing (single or batch) through Codex's built-in `imagegen` tool instead of mixing generators. Respect the user's explicit request if they ask for Antigravity's native generator, and fall back gracefully if `codex` or `imagegen` is unavailable on their account.
 
 Centralizing raster creation in Codex keeps visual quality consistent across a project, lets you batch multiple assets in a single run, and places outputs straight into target project asset paths.
 
