@@ -17,14 +17,14 @@ Standard calls pass `--effort` explicitly (omitting `--effort` inherits CLI conf
 ## 2. Dispatch Rules
 
 1. **Strictly read-only**:
-   - For Codex's built-in scoped diff review, run `<skill_dir>/scripts/run_codex.sh --mode review` with `--review-flag --uncommitted`, `--base <branch>`, or `--commit <sha>` (**without** `--prompt`, because `codex exec review` forbids combining scope flags with a custom prompt; the wrapper enforces `-s read-only` and overrides `review_model` whenever `--model` is passed).
+   - For Codex's built-in scoped diff review, run `<skill_dir>/scripts/run_codex.sh --mode review` with `--review-flag --uncommitted`, `--base <branch>`, or `--commit <sha>` (**without** `--prompt`, because `codex exec review` forbids combining scope flags with a custom prompt; the wrapper enforces `-s read-only` and overrides `review_model` whenever `--model` is passed). Because `--prompt` is unavailable here, still pass a natural-language `--label`, or use the `--mode exec --stage review --sandbox read-only` form below whenever you need to enforce output language and custom review criteria.
    - For custom review criteria (the template below) with explicit git diff / branch / file scope, run `<skill_dir>/scripts/run_codex.sh --mode exec --stage review --sandbox read-only --prompt "..."` (omit `--model`/`--effort` for fields already covered by Monitor presets; or use `--mode review --prompt "..."` without `--review-flag`).
 2. **State the tier in progress updates**: Tell the user which model and reasoning tier is running (e.g., `L2 read-only review: gpt-6.3-astra + xhigh`).
 3. **Never let the reviewer edit files**: Findings come back as a structured report first; edits happen only after Antigravity verifies each item in real source code.
 
 ## 3. Review Prompt Template
 
-Tailor focus areas to the diff, and keep the noise-suppression block so output stays high-signal:
+Tailor focus areas to the diff, write `--label` and the prompt in the user's active conversation language, and keep the noise-suppression block so output stays high-signal:
 
 ```text
 Perform a strict READ-ONLY audit of the current changes (do NOT modify any files).
@@ -44,7 +44,7 @@ NOISE SUPPRESSION (STRICT):
 - Do NOT report style nitpicks, formatting preferences, or speculative "nice-to-have" refactors.
 - Do NOT ask for redundant internal null-checks or defensive wrappers that violate single-boundary validation.
 
-OUTPUT FORMAT (grouped by severity: Blocker [P0/P1] vs Advisory [P2]):
+OUTPUT FORMAT (grouped by severity: Blocker [P0/P1] vs Advisory [P2]; write findings and summaries in the user's conversation language in plain natural prose, keeping file paths, symbols, commands, and the final SIGN-OFF verdict line verbatim):
 - **Blocker [P0/P1] (blocks sign-off)** ONLY for concrete, reproducible bugs **introduced or directly triggered by the reviewed change** on normal usage or realistic failure paths (standard user flows, common async/concurrency, disk/network errors, contract drift, realistic boundary inputs) that cause: wrong financial/core data, data loss/corruption, auth/permission bypass or secret leak, crash/broken primary flow, unintended high-cost model/external action, or build/test/release failure — MUST include exact trigger/reproduction path.
 - **Advisory [P2] (non-blocking — report freely for rigor, but never escalate to P1/BLOCK)** for: (a) edge-case hardening or theoretical issues requiring stacked unlikely preconditions (e.g., two unrefreshed panels concurrently editing different fields of the same scope in a local single-user tool, manually tampered local state files, sub-millisecond cross-process races, or speculative hardening with no realistic main-path trigger), and (b) **pre-existing historical edge cases already present on `HEAD` / merge-base and not introduced by this change** (report as `P2` note, never `BLOCK`).
 For each finding include:

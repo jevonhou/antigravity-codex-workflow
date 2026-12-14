@@ -1,24 +1,39 @@
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="./assets/hero-zh-dark.svg" />
-    <source media="(prefers-color-scheme: light)" srcset="./assets/hero-zh-light.svg" />
-    <img alt="antigravity-codex-workflow：面向 Google Antigravity 与 OpenAI Codex CLI 的双工具协作 Skill" src="./assets/hero-zh-light.svg" width="100%" />
-  </picture>
-</p>
+<div align="center">
+
+<img src="./assets/logo.svg" width="76" height="76" alt="antigravity-codex-workflow Pulse Logo" />
 
 # antigravity-codex-workflow
 
-[English](./README.md) | 简体中文
+**面向 Google Antigravity（Gemini）× OpenAI Codex CLI 的双引擎协作 Skill 与 SEP-1865 实时监控面板。**
 
-**专门给同时用 Google Antigravity（Gemini）和 OpenAI Codex CLI 的人做的一套 Skill——装上之后，两个工具真能配合着干活，不再互相添乱。**
+<p>
+  <a href="./README.md">English</a> &nbsp;·&nbsp; <strong>简体中文</strong>
+</p>
+
+<p>
+  <sub>SEP-1865 原生侧栏 &nbsp;·&nbsp; 四档角色秒切 &nbsp;·&nbsp; 零运行时依赖 &nbsp;·&nbsp; 零全局注入 &nbsp;·&nbsp; MIT</sub>
+</p>
+
+<br />
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/monitor-zh-dark.png" />
+  <source media="(prefers-color-scheme: light)" srcset="./assets/monitor-zh-light.png" />
+  <img alt="Codex Monitor — SEP-1865 实时监控侧边栏，内置 3D Pulse 状态舞台、一键协作分工切换与按对话分组的并发任务流" src="./assets/monitor-zh-light.png" width="100%" />
+</picture>
+
+</div>
+
+<br />
 
 很多双工具用户都有过类似体验：Gemini 擅长产品理解、前端界面和审美，Codex 擅长写硬核后端和挑代码毛病，但直接把 `codex exec` 接进来，很快就会踩一连串坑：
+
 1. **日志太吵**：一调 Codex，满屏 MCP 和 Hook 启动日志直接把 Antigravity 的上下文灌爆。
 2. **一给草稿就顺着说**：把自己的设计发给 Codex 看，它经常客气附和，根本挑不出真正的结构硬伤。
 3. **写代码爱加戏**：让它写后端，动不动塞一堆多余判空和凑数的 Mock 测试；改几十行小活也派出去，写需求加审 Diff 比自己改还累。
 4. **审查容易跑偏**：要么为了风格细节来回拉扯死循环，要么一不留神直接烧掉最贵的旗舰档额度。
 
-这个仓库**不做**大而全的多 Agent 框架，也不往全局 Rules 或 Electron DOM/CDP 做任何非官方注入——现在直接以标准 Antigravity 插件形态交付（内置 100% 合规的 SEP-1865 **Codex Monitor** 侧边栏面板），同时完全向下兼容纯 Skill 安装方式。
+这个仓库**不做**大而全的多 Agent 框架，也不往全局 Rules 或 Electron DOM/CDP 做任何非官方注入——直接以标准 Antigravity 插件形态交付（内置 100% 合规的 SEP-1865 **Codex Monitor** 侧边栏面板），同时完全向下兼容纯 Skill 安装方式。
 
 ---
 
@@ -124,7 +139,34 @@ mkdir -p "$(dirname "$TARGET")" && cp -R skills/codex-worker "$TARGET"
 
 ---
 
-## Skill 在背后帮你守住的 6 件事
+## Codex Monitor（SEP-1865 原生实时侧栏）
+
+随时可从 Antigravity 左侧主导航栏（全屏视图）或右侧辅助栏 `+` 菜单点开 **Codex Monitor**，以 **0 Token 消耗** 实时盯盘、秒切协作角色，并可视化管理各环节模型与推理档位：
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/monitor-features-zh-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="./assets/monitor-features-zh-light.png" />
+    <img alt="Codex Monitor 核心功能特写 — 左侧按环节预设模型与推理档位，右侧实时任务详情与 GFM Markdown 报告直出" src="./assets/monitor-features-zh-light.png" width="100%" />
+  </picture>
+</p>
+
+- **按环节预设模型与档位**：独立配置架构规划、前端设计、后端开发、代码审查、返修裁剪、批量出图 6 大环节（支持全局默认与按项目覆盖），带分段档位滑块与单环节重置。
+- **一键切换协作角色（`⇄`）**：全局或按项目在 `standard ↔ swapped`、`supervisor ↔ codex-lead` 间秒切，底层以纯文本 `roles.v1.tsv` 双端同步。
+- **结构化任务详情与报告直出**：实时查看执行命令流、改动文件清单、支持 GFM 表格与本地文件直跳的 Markdown 报告（顶部一键复制），以及有界原始日志尾部。
+- **纯离线、零侵入**：单文件打包（约 `1.0 MiB`）、零外部 CDN、零运行时 `npm` 依赖、自动跟随宿主浅/深色与中英文，绝不触碰任何账号凭据或系统钥匙串。
+
+---
+
+## 架构总览与 6 道护栏
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/hero-zh-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="./assets/hero-zh-light.svg" />
+    <img alt="antigravity-codex-workflow 架构总览 — Antigravity 主控协调、run_codex.sh 与 Codex Monitor 通道、Codex CLI 独立执行与审查引擎" src="./assets/hero-zh-light.svg" width="100%" />
+  </picture>
+</p>
 
 | # | 机制 | 实际帮你省什么心 | 对应文件 |
 | :-: | :--- | :--- | :--- |
@@ -236,13 +278,17 @@ antigravity-codex-workflow/
 │   ├── logo.svg
 │   ├── hero-en-light.svg / hero-en-dark.svg
 │   ├── hero-zh-light.svg / hero-zh-dark.svg
+│   ├── monitor-en-light.png / monitor-en-dark.png
+│   ├── monitor-zh-light.png / monitor-zh-dark.png
+│   ├── monitor-features-en-light.png / monitor-features-en-dark.png
+│   ├── monitor-features-zh-light.png / monitor-features-zh-dark.png
 │   └── social-preview.png
 ├── mcp/
 │   ├── server.mjs                     # 零运行时依赖 MCP stdio 服务（SEP-1865）
 │   ├── store.mjs                      # 本地运行态与进程存活检测
 │   ├── log-parser.mjs                 # 有界实时 Codex CLI 日志解析器
-│   ├── app.html                       # 单文件自包含监控面板（< 1 MiB）
-│   └── ui/                            # 面板源码与 esbuild 打包脚本
+│   ├── app.html                       # 单文件自包含监控面板（~1.0 MiB，< 10 MiB）
+│   └── ui/                            # 面板源码、3D WebP 资产与 esbuild 打包脚本
 ├── skills/
 │   └── codex-worker/
 │       ├── SKILL.md

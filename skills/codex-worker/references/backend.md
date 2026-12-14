@@ -28,10 +28,11 @@ Before invoking Codex:
 5. Set an explicit **test budget**:
    - `smoke-only`: prototype or small change — run existing checks + 1 happy-path smoke check.
    - `high-signal` (default for production features): core business rules, real boundary errors, and main integration path only.
+6. Set a plain-language **`--label`** and prompt in the **user's active conversation language**, and instruct Codex to write its handoff report in that same natural language (keeping code identifiers, file paths, and commands verbatim) so Codex Monitor stays immediately readable.
 
 ## 2. Implementation Prompt Template
 
-Include the contract, ownership scope, and the **Anti-Bloat & Engineering Guardrails** block verbatim in every implementation task (adapt `<owned_dir>` and `<forbidden_dir>` to `backend/` under `standard` or `frontend/` under `swapped`):
+Include the contract, ownership scope, and the **Anti-Bloat & Engineering Guardrails** block in every implementation task (adapt `<owned_dir>` and `<forbidden_dir>` to `backend/` under `standard` or `frontend/` under `swapped`, and write the task brief in the user's conversation language):
 
 ```text
 OWNERSHIP & SCOPE:
@@ -48,12 +49,12 @@ ANTI-BLOAT & ENGINEERING GUARDRAILS (STRICT):
    - Do NOT write tests for language/framework behavior, trivial getters/setters, or heavy-mock tests that only assert mock return values.
    - Write ONLY concise, high-signal tests covering core business rules, real failure modes, and key end-to-end API behavior.
    - Keep total test code concise and proportional to production code.
-4. Frontend / UI visual self-check boundary (include verbatim for `--stage frontend` tasks):
+4. Frontend / UI visual self-check boundary (include for `--stage frontend` tasks; translate into the user's conversation language while keeping all bounds intact):
    - Focus on clean UI implementation plus static checks (typecheck/lint), targeted unit tests, and clean build/compile.
    - For genuine visual/layout/design tasks, you MAY run **1 bounded visual self-check pass** using the project's existing preview or dev server (capture 1–3 key viewport/state screenshots, inspect via `view_image`, fix obvious visual defects once, and list screenshot paths in your handoff) so Codex's visual craft stays sharp.
    - Do NOT build heavyweight ad-hoc mock shells/apps from scratch, do NOT run multi-step heavy iOS/desktop simulator end-to-end sweeps (Antigravity owns full host/device QA), do NOT loop through repeated screenshot micro-tweaks, and skip screenshots completely for logic-only/state-only frontend edits.
 
-HANDOFF REPORT (keep concise):
+HANDOFF REPORT (concise, in the user's conversation language in plain natural prose; keep code identifiers, file paths, and commands verbatim):
 - Files created/modified
 - Any necessary contract adjustments (highlight clearly)
 - Exact start/verify and test commands with real pass/fail output

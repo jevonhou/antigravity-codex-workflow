@@ -1161,10 +1161,13 @@ export function getRunDetail(stateDir, runId, { nowMs = Date.now() } = {}) {
   return { ...summary, ...detail };
 }
 
-export function clearFinishedRuns(stateDir) {
+export function clearFinishedRuns(stateDir, { runIds } = {}) {
   if (!stateDir || !fs.existsSync(stateDir)) {
     return { removed: 0, kept: 0 };
   }
+  const allowedIds = Array.isArray(runIds)
+    ? new Set(runIds.filter((id) => typeof id === 'string' && id.length > 0))
+    : null;
   let entries;
   try {
     entries = fs.readdirSync(stateDir);
@@ -1189,6 +1192,10 @@ export function clearFinishedRuns(stateDir) {
       continue;
     }
     if (!clearableStatuses.has(effectiveStatus)) {
+      kept += 1;
+      continue;
+    }
+    if (allowedIds && !allowedIds.has(record.runId)) {
       kept += 1;
       continue;
     }

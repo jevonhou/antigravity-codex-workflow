@@ -1,107 +1,124 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640" role="img" aria-label="antigravity-codex-workflow: High-signal dual-agent engineering skill for Google Antigravity and OpenAI Codex CLI">
-  <rect width="1280" height="640" fill="#0E0F12"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" xml:lang="en" role="img" aria-labelledby="title desc" fill="none">
+  <title id="title">antigravity-codex-workflow · Dual-Agent Architecture · Antigravity × Codex CLI</title>
+  <desc id="desc">Antigravity coordinates four switchable roles. Execution and review run in Codex CLI through run_codex.sh, with live tracking in Codex Monitor.</desc>
 
-  <!-- C3 Precision architectural frame & registration crosshairs -->
-  <rect x="44" y="44" width="1192" height="552" fill="none" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="1"/>
-  <line x1="44" y1="126" x2="1236" y2="126" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="1"/>
-  <line x1="44" y1="520" x2="1236" y2="520" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="1"/>
-  <line x1="422" y1="126" x2="422" y2="520" stroke="#FFFFFF" stroke-opacity="0.09" stroke-width="1" stroke-dasharray="3 5"/>
-  <line x1="690" y1="126" x2="690" y2="520" stroke="#FFFFFF" stroke-opacity="0.09" stroke-width="1" stroke-dasharray="3 5"/>
-  <path d="M36 44 H52 M44 36 V52 M1228 44 H1244 M1236 36 V52 M36 596 H52 M44 588 V604 M1228 596 H1244 M1236 588 V604" stroke="#FFFFFF" stroke-opacity="0.45" stroke-width="1"/>
+  <g id="frame">
+    <rect width="1280" height="640" fill="#0D0E11"/>
+    <rect x="20" y="20" width="1240" height="600" rx="16" fill="#111318" stroke="#FFFFFF" stroke-width="1" stroke-opacity="0.10"/>
+    <path d="M20 92.5H1260 M20 555.5H1260" stroke="#FFFFFF" stroke-width="1" stroke-opacity="0.07"/>
+    <path d="M425.5 112V540 M735.5 112V540" stroke="#FFFFFF" stroke-width="1" stroke-opacity="0.07" stroke-dasharray="3 5"/>
+    <path d="M31 35.5H40 M35.5 31V40 M1240 35.5H1249 M1244.5 31V40 M31 604.5H40 M35.5 600V609 M1240 604.5H1249 M1244.5 600V609" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="1"/>
+  </g>
 
-  <!-- Header -->
-  <text x="72" y="94" fill="#FAFAFA" font-family="'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace" font-size="24" font-weight="700" letter-spacing="-0.5">antigravity-codex-workflow</text>
-  <text x="464" y="93" fill="#8C919B" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="400">Dual-Agent Engineering Skill · Antigravity × Codex CLI</text>
-  <rect x="1036" y="74" width="172" height="26" rx="2" fill="#15171C" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="1"/>
-  <text x="1122" y="91" text-anchor="middle" fill="#D4D4D8" font-family="'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace" font-size="11.5" letter-spacing="0.8">0 INJECTION · MIT</text>
+  <g id="header">
+    <rect x="48" y="42" width="28" height="28" rx="7" fill="#1A2942"/>
+    <path d="M29.5 64.5H44.5L53 40.5L65.5 85.5L74.5 55.5L81.5 64.5H98.5" transform="translate(46 40.25) scale(.25)" stroke="#4B8BFF" stroke-width="8.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="90" y="62" fill="#F8FAFC" font-family="'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace" font-size="18" font-weight="700">antigravity-codex-workflow</text>
+    <path d="M397.5 46V66" stroke="#FFFFFF" stroke-width="1" stroke-opacity="0.07"/>
+    <text x="420" y="61" fill="#94A3B8" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="400">Dual-Agent Architecture · Antigravity × Codex CLI</text>
+    <rect x="964" y="42" width="268" height="28" rx="6" fill="#1A2942"/>
+    <text x="1098" y="60" text-anchor="middle" textLength="225" lengthAdjust="spacingAndGlyphs" letter-spacing="0.35" fill="#4B8BFF" font-family="'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace" font-size="11.5" font-weight="600">SEP-1865 · ZERO INJECTION · MIT</text>
+  </g>
 
-  <!-- LEFT COLUMN: 01 / ANTIGRAVITY -->
-  <text x="76" y="164" fill="#FAFAFA" font-family="'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace" font-size="12" font-weight="600" letter-spacing="0.8">01 / ANTIGRAVITY</text>
-  <text x="396" y="164" text-anchor="end" fill="#8C919B" font-family="'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace" font-size="11.5">GEMINI · PILOT</text>
+  <g id="columns">
+    <text x="48" y="141" letter-spacing="0.45" fill="#F8FAFC" font-family="'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace" font-size="15" font-weight="700">01 / ANTIGRAVITY</text>
+    <text x="396" y="141" text-anchor="end" letter-spacing="0.45" fill="#94A3B8" font-family="'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace" font-size="11.5" font-weight="500">ORCHESTRATOR</text>
+    <text x="580" y="141" text-anchor="middle" letter-spacing="0.65" fill="#94A3B8" font-family="'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace" font-size="13" font-weight="600">CONDUIT &amp; TELEMETRY</text>
+    <text x="764" y="141" letter-spacing="0.45" fill="#F8FAFC" font-family="'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace" font-size="15" font-weight="700">02 / CODEX CLI</text>
+    <text x="1232" y="141" text-anchor="end" letter-spacing="0.45" fill="#94A3B8" font-family="'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace" font-size="11.5" font-weight="500">EXECUTION &amp; AUDIT ENGINE</text>
+  </g>
 
-  <rect x="76" y="194" width="320" height="60" fill="#14161B" stroke="#FFFFFF" stroke-opacity="0.42" stroke-width="1.3"/>
-  <text x="96" y="220" fill="#FAFAFA" font-family="'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace" font-size="12" font-weight="600">ARCHITECT &amp; CONTRACT</text>
-  <text x="96" y="240" fill="#8C919B" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif" font-size="12">Overall plan · API schemas · scope lock</text>
+  <g id="channels">
+    <path d="M396.5 216.5H453 M447 212.5L453 216.5L447 220.5 M706.5 216.5H763 M757 212.5L763 216.5L757 220.5" stroke="#64748B" stroke-opacity="0.72" stroke-width="1" stroke-linejoin="round"/>
+    <path d="M396.5 294H452.7 M445.7 289L452.7 294L445.7 299 M706.5 294H762.7 M755.7 289L762.7 294L755.7 299" stroke="#4B8BFF" stroke-width="1.6" stroke-linejoin="round"/>
+    <path d="M763.5 420.5H707 M713 416.5L707 420.5L713 424.5 M453.5 420.5H397 M403 416.5L397 420.5L403 424.5" stroke="#64748B" stroke-opacity="0.72" stroke-width="1" stroke-linejoin="round"/>
+  </g>
 
-  <rect x="76" y="274" width="320" height="60" fill="#FAFAFA" stroke="#FAFAFA" stroke-width="1.5"/>
-  <text x="96" y="300" fill="#0E0F12" font-family="'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace" font-size="12" font-weight="700">FRONTEND, UI &amp; VISUALS</text>
-  <text x="96" y="320" fill="#3F3F46" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif" font-size="12">All UI code · UX polish · art direction</text>
+  <g id="planning">
+    <rect x="48" y="172" width="348" height="88" rx="10" fill="#161920" stroke="#FFFFFF" stroke-width="1" stroke-opacity="0.10"/>
+    <text x="68" y="208" fill="#F8FAFC" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif" font-size="17" font-weight="700">Blind Planning &amp; Contracts</text>
+    <text x="68" y="235" textLength="288" lengthAdjust="spacingAndGlyphs" fill="#94A3B8" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif" font-size="12.7" font-weight="400">Lock API schemas &amp; boundaries · zero draft bias</text>
+  </g>
 
-  <rect x="76" y="354" width="320" height="60" fill="#14161B" stroke="#FFFFFF" stroke-opacity="0.42" stroke-width="1.3"/>
-  <text x="96" y="380" fill="#FAFAFA" font-family="'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace" font-size="12" font-weight="600">DIFF GATEKEEPER</text>
-  <text x="96" y="400" fill="#8C919B" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif" font-size="12">Verify findings · trim bloat · real tests</text>
+  <g id="roles">
+    <rect x="48" y="274" width="348" height="88" rx="10" fill="#131D30" stroke="#4B8BFF" stroke-width="1" stroke-opacity="0.34"/>
+    <text x="68" y="310" fill="#4B8BFF" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif" font-size="17" font-weight="700">4 Switchable Roles (⇄)</text>
+    <text x="68" y="337" textLength="302" lengthAdjust="spacingAndGlyphs" fill="#94A3B8" font-family="'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace" font-size="11.4" font-weight="400">standard · swapped · supervisor · codex-lead</text>
+  </g>
 
-  <text x="76" y="460" fill="#F4F4F5" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="500">Small &amp; coupled edits stay local</text>
-  <text x="76" y="486" fill="#7D838F" font-family="'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace" font-size="11.5">threshold: skip needless dispatch</text>
+  <g id="verification">
+    <rect x="48" y="376" width="348" height="88" rx="10" fill="#161920" stroke="#FFFFFF" stroke-width="1" stroke-opacity="0.10"/>
+    <text x="68" y="412" fill="#F8FAFC" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif" font-size="17" font-weight="700">Diff Gatekeeper &amp; Visual QA</text>
+    <text x="68" y="439" fill="#94A3B8" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif" font-size="12.7" font-weight="400">Audit diffs · run host tests · verify real UI</text>
+  </g>
 
-  <!-- CENTER CONDUIT: run_codex.sh -->
-  <text x="556" y="164" text-anchor="middle" fill="#8C919B" font-family="'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace" font-size="11.5" letter-spacing="0.6">ZERO-NOISE CONDUIT</text>
+  <g id="conduit">
+    <rect x="454" y="172" width="252" height="166" rx="10" fill="#161920" stroke="#FFFFFF" stroke-width="1" stroke-opacity="0.10"/>
+    <text x="474" y="202" fill="#F8FAFC" font-family="'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace" font-size="15.5" font-weight="700">run_codex.sh</text>
+    <text x="686" y="201" text-anchor="end" letter-spacing="0.35" fill="#94A3B8" font-family="'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace" font-size="11" font-weight="500">BASH 3.2</text>
+    <path d="M474 218.5H686" stroke="#FFFFFF" stroke-opacity="0.07" stroke-width="1"/>
+    <circle cx="476" cy="238" r="2.25" fill="#4B8BFF"/>
+    <text x="487" y="243" fill="#94A3B8" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif" font-size="13.5" font-weight="400">MCP/Hook noise stripped</text>
+    <circle cx="476" cy="263" r="2.25" fill="#4B8BFF"/>
+    <text x="487" y="268" fill="#94A3B8" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif" font-size="13.5" font-weight="400">-o clean final report</text>
+    <circle cx="476" cy="288" r="2.25" fill="#4B8BFF"/>
+    <text x="487" y="293" fill="#94A3B8" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif" font-size="13.5" font-weight="400">Strict UUID resume</text>
+    <circle cx="476" cy="313" r="2.25" fill="#4B8BFF"/>
+    <text x="487" y="318" fill="#94A3B8" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif" font-size="13.5" font-weight="400">--worktree &amp; PG cleanup</text>
+  </g>
 
-  <!-- Flow arrows -->
-  <line x1="396" y1="224" x2="452" y2="224" stroke="#FFFFFF" stroke-opacity="0.42" stroke-width="1.3" stroke-dasharray="4 3"/>
-  <path d="M 446 219 L 453 224 L 446 229" fill="none" stroke="#FFFFFF" stroke-opacity="0.42" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
-  <line x1="656" y1="224" x2="712" y2="224" stroke="#FFFFFF" stroke-opacity="0.42" stroke-width="1.3" stroke-dasharray="4 3"/>
-  <path d="M 706 219 L 713 224 L 706 229" fill="none" stroke="#FFFFFF" stroke-opacity="0.42" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+  <g id="monitor">
+    <rect x="454" y="352" width="252" height="112" rx="10" fill="#131D30" stroke="#4B8BFF" stroke-width="1" stroke-opacity="0.34"/>
+    <text x="474" y="380" fill="#4B8BFF" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif" font-size="16" font-weight="700">Codex Monitor</text>
+    <text x="686" y="379" text-anchor="end" letter-spacing="0.35" fill="#4B8BFF" font-family="'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace" font-size="11" font-weight="600">SEP-1865</text>
+    <circle cx="476" cy="400" r="2.25" fill="#4B8BFF"/>
+    <text x="487" y="405" fill="#94A3B8" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif" font-size="13.5" font-weight="400">Live grouped runs · 0 token</text>
+    <circle cx="476" cy="421" r="2.25" fill="#4B8BFF"/>
+    <text x="487" y="426" fill="#94A3B8" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif" font-size="13.5" font-weight="400">One-click ⇄ swap &amp; presets</text>
+    <circle cx="476" cy="442" r="2.25" fill="#4B8BFF"/>
+    <text x="487" y="447" fill="#94A3B8" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif" font-size="13.5" font-weight="400">Safe stop · EN/ZH · offline</text>
+  </g>
 
-  <line x1="396" y1="304" x2="452" y2="304" stroke="#2DD4BF" stroke-width="1.8"/>
-  <path d="M 445 299 L 453 304 L 445 309" fill="none" stroke="#2DD4BF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <line x1="656" y1="304" x2="712" y2="304" stroke="#2DD4BF" stroke-width="1.8"/>
-  <path d="M 705 299 L 713 304 L 705 309" fill="none" stroke="#2DD4BF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <g id="plan">
+    <rect x="764" y="172" width="226" height="138" rx="10" fill="#161920" stroke="#FFFFFF" stroke-width="1" stroke-opacity="0.10"/>
+    <text x="784" y="201" letter-spacing="0.55" fill="#4B8BFF" font-family="'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace" font-size="11.5" font-weight="600">READ-ONLY · PLAN</text>
+    <text x="784" y="233" letter-spacing="-0.2" fill="#F8FAFC" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif" font-size="15.2" font-weight="700">Blind Co-Planner</text>
+    <text x="784" y="261" fill="#94A3B8" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif" font-size="13.5" font-weight="400">Raw goal only · no draft</text>
+    <text x="784" y="284" fill="#94A3B8" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif" font-size="13.5" font-weight="400">≤1 critique on conflict</text>
+  </g>
 
-  <line x1="716" y1="384" x2="660" y2="384" stroke="#FFFFFF" stroke-opacity="0.6" stroke-width="1.4"/>
-  <path d="M 666 379 L 659 384 L 666 389" fill="none" stroke="#FFFFFF" stroke-opacity="0.6" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <line x1="456" y1="384" x2="400" y2="384" stroke="#FFFFFF" stroke-opacity="0.6" stroke-width="1.4"/>
-  <path d="M 406 379 L 399 384 L 406 389" fill="none" stroke="#FFFFFF" stroke-opacity="0.6" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <g id="implementation">
+    <rect x="1006" y="172" width="226" height="138" rx="10" fill="#161920" stroke="#FFFFFF" stroke-width="1" stroke-opacity="0.10"/>
+    <text x="1026" y="201" letter-spacing="0.55" fill="#4B8BFF" font-family="'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace" font-size="11.5" font-weight="600">CONTRACT-LOCKED</text>
+    <text x="1026" y="233" textLength="172" lengthAdjust="spacingAndGlyphs" letter-spacing="-0.2" fill="#F8FAFC" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif" font-size="15.2" font-weight="700">Scoped Implementation</text>
+    <text x="1026" y="261" fill="#94A3B8" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif" font-size="13.5" font-weight="400">Single-boundary checks</text>
+    <text x="1026" y="284" fill="#94A3B8" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif" font-size="13.5" font-weight="400">Anti-bloat · test budget</text>
+  </g>
 
-  <!-- Wrapper box -->
-  <rect x="456" y="206" width="200" height="196" fill="#14161B" stroke="#FAFAFA" stroke-opacity="0.82" stroke-width="1.5"/>
-  <line x1="456" y1="244" x2="656" y2="244" stroke="#FFFFFF" stroke-opacity="0.16" stroke-width="1"/>
-  <text x="556" y="230" text-anchor="middle" fill="#FAFAFA" font-family="'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace" font-size="13" font-weight="700">run_codex.sh</text>
+  <g id="review">
+    <rect x="764" y="326" width="226" height="138" rx="10" fill="#161920" stroke="#FFFFFF" stroke-width="1" stroke-opacity="0.10"/>
+    <text x="784" y="355" letter-spacing="0.55" fill="#4B8BFF" font-family="'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace" font-size="11.5" font-weight="600">L0–L3 TIERED AUDIT</text>
+    <text x="784" y="387" textLength="176" lengthAdjust="spacingAndGlyphs" letter-spacing="-0.2" fill="#F8FAFC" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif" font-size="15.2" font-weight="700">Fresh Read-Only Review</text>
+    <text x="784" y="415" fill="#94A3B8" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif" font-size="13.5" font-weight="400">0 P0/P1 commit gate</text>
+    <text x="784" y="438" fill="#94A3B8" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif" font-size="13.5" font-weight="400">L3 gated · ≤2-round cap</text>
+  </g>
 
-  <circle cx="476" cy="272" r="3" fill="#2DD4BF"/>
-  <text x="488" y="276" fill="#E4E4E7" font-family="'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace" font-size="11.5">log noise isolation</text>
+  <g id="imagegen">
+    <rect x="1006" y="326" width="226" height="138" rx="10" fill="#161920" stroke="#FFFFFF" stroke-width="1" stroke-opacity="0.10"/>
+    <text x="1026" y="355" letter-spacing="0.55" fill="#4B8BFF" font-family="'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace" font-size="11.5" font-weight="600">UNIFIED PIPELINE</text>
+    <text x="1026" y="387" letter-spacing="-0.2" fill="#F8FAFC" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif" font-size="15.2" font-weight="700">Batched imagegen</text>
+    <text x="1026" y="415" fill="#94A3B8" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif" font-size="13.5" font-weight="400">Art-directed by AGY</text>
+    <text x="1026" y="438" fill="#94A3B8" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif" font-size="13.5" font-weight="400">Local visual verification</text>
+  </g>
 
-  <circle cx="476" cy="304" r="3" fill="#2DD4BF"/>
-  <text x="488" y="308" fill="#E4E4E7" font-family="'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace" font-size="11.5">-o clean report</text>
+  <g id="notes">
+    <text x="48" y="511" fill="#64748B" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif" font-size="12" font-weight="400">Small coupled edits stay local — zero dispatch overhead</text>
+    <text x="580" y="511" text-anchor="middle" fill="#64748B" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif" font-size="12" font-weight="400">Zero global rules · zero CDP</text>
+    <text x="764" y="511" fill="#64748B" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif" font-size="12" font-weight="400">Workhorse default gpt-6.3-astra · L3 ultra / Frontier approval-gated</text>
+  </g>
 
-  <circle cx="476" cy="336" r="3" fill="#2DD4BF"/>
-  <text x="488" y="340" fill="#E4E4E7" font-family="'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace" font-size="11.5">session_id resume</text>
-
-  <circle cx="476" cy="368" r="3" fill="#2DD4BF"/>
-  <text x="488" y="372" fill="#E4E4E7" font-family="'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace" font-size="11.5">--worktree guard</text>
-
-  <text x="556" y="460" text-anchor="middle" fill="#F4F4F5" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="500">Zero always-on injection</text>
-  <text x="556" y="486" text-anchor="middle" fill="#7D838F" font-family="'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace" font-size="11.5">pure on-demand SKILL.md</text>
-
-  <!-- RIGHT COLUMN: 02 / CODEX CLI -->
-  <text x="716" y="164" fill="#FAFAFA" font-family="'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace" font-size="12" font-weight="600" letter-spacing="0.8">02 / CODEX CLI</text>
-  <text x="1204" y="164" text-anchor="end" fill="#8C919B" font-family="'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace" font-size="11.5">EXECUTION ENGINE</text>
-
-  <!-- 2x2 Mode Cards -->
-  <rect x="716" y="194" width="236" height="102" fill="#14161B" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="1.25"/>
-  <text x="734" y="220" fill="#2DD4BF" font-family="'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace" font-size="10.5" font-weight="600" letter-spacing="0.6">READ-ONLY · PLAN</text>
-  <text x="734" y="246" fill="#FAFAFA" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="600">Blind Co-Planner</text>
-  <text x="734" y="272" fill="#8C919B" font-family="'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace" font-size="11">no draft · ≤1 critique</text>
-
-  <rect x="968" y="194" width="236" height="102" fill="#14161B" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="1.25"/>
-  <text x="986" y="220" fill="#2DD4BF" font-family="'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace" font-size="10.5" font-weight="600" letter-spacing="0.6">CONTRACT-LOCKED</text>
-  <text x="986" y="246" fill="#FAFAFA" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="600">Backend &amp; Pure Logic</text>
-  <text x="986" y="272" fill="#8C919B" font-family="'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace" font-size="11">anti-bloat · test budget</text>
-
-  <rect x="716" y="312" width="236" height="102" fill="#14161B" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="1.25"/>
-  <text x="734" y="338" fill="#2DD4BF" font-family="'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace" font-size="10.5" font-weight="600" letter-spacing="0.6">L0–L3 TIERED AUDIT</text>
-  <text x="734" y="364" fill="#FAFAFA" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="600">Independent Review</text>
-  <text x="734" y="390" fill="#8C919B" font-family="'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace" font-size="11">L3 gated · ≤2-round cap</text>
-
-  <rect x="968" y="312" width="236" height="102" fill="#14161B" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="1.25"/>
-  <text x="986" y="338" fill="#2DD4BF" font-family="'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace" font-size="10.5" font-weight="600" letter-spacing="0.6">UNIFIED PIPELINE</text>
-  <text x="986" y="364" fill="#FAFAFA" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="600">Batched imagegen</text>
-  <text x="986" y="390" fill="#8C919B" font-family="'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace" font-size="11">all raster · verified</text>
-
-  <text x="716" y="460" fill="#F4F4F5" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="500">Default gpt-6.3-astra · L3 ultra / Frontier approval-gated</text>
-  <text x="716" y="486" fill="#7D838F" font-family="'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace" font-size="11.5">routes: plan.md · backend.md · review.md · imagegen.md</text>
-
-  <!-- Footer -->
-  <text x="72" y="564" fill="#B4B8C2" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif" font-size="15">One architect, one engine — zero noise, capped loops.</text>
-  <text x="1208" y="564" text-anchor="end" fill="#7D838F" font-family="'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace" font-size="12">Google Antigravity (Gemini) × OpenAI Codex CLI</text>
+  <g id="footer">
+    <text x="48" y="593" fill="#F8FAFC" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="600">One orchestrator, one engine — live visibility, zero noise, capped loops.</text>
+    <text x="1232" y="593" text-anchor="end" fill="#94A3B8" font-family="'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace" font-size="12.5" font-weight="400">Google Antigravity (Gemini) × OpenAI Codex CLI</text>
+  </g>
 </svg>

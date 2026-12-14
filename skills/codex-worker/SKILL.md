@@ -45,6 +45,7 @@ Collaboration ownership is dynamically switchable at any time via **Codex Monito
 4. **Isolate concurrent edits (caller-enforced).** `run_codex.sh` prevents nested worker re-entry, while parallel edit isolation is owned by the coordinator: whenever Antigravity and Codex edit the same repository concurrently, pass `--worktree` (exec mode) or enforce strict disjoint file ownership (e.g., frontend vs backend/scripts under `standard` or `swapped`). For planning or review, stay strictly read-only (`--sandbox read-only` or `--mode review`).
 5. **Respect user quota, plan availability, and spend limits (agent-enforced).** Always pass `--stage <plan|frontend|backend|review|trim|imagegen>` so `run_codex.sh` can apply the user's local `~/.local/state/codex-worker/presets.json` (global or per-project model/effort overrides managed in the **Codex Monitor** side pane). Preset resolution is **per field**: omit `--model` when a preset covers `model` for the target project/stage (treating an explicitly configured high-spend tier such as `--effort ultra` or a dedicated Frontier model like `gpt-6.2-astra` as pre-approved), omit `--effort` when a preset covers `effort`, and **briefly mention the active preset source and field(s) in your normal progress update** (e.g. "using your global/project preset `gpt-6.3-astra · ultra`") so forgotten presets never spend quota silently even if the user no longer opens the side pane. For any field not covered by a preset, pass `--effort` explicitly and confirm the effective model (passing an explicit Workhorse `--model` if `~/.codex/config.toml` defaults to an unpreset high-cost Frontier model). **Never auto-invoke an unpreset high-spend L3 tier (`--effort ultra` or a dedicated high-cost Frontier model) without explicit user approval or explicit user request** (note: `run_codex.sh` intentionally caps `--effort` at `low|medium|high|xhigh|max|ultra` and does not expose Codex's multi-hour `persistent` mode). Batch raster image requests into a single run. Once a Codex run is dispatched in the background, **do not poll status or tail logs on short intervals just to report progress** (each extra status turn repays the entire conversation context). Continue productive non-conflicting work (such as parallel blind planning or read-only lookahead) if needed, then wait passively for the completion/failure notification (the user can watch live progress at zero token cost in **Codex Monitor** when installed, or rely on the host's completion notification in skill-only installs); recover immediately on interrupted/failed exits and inspect logs only if a run genuinely stalls past a generous timeout (e.g., 5–10 min).
 6. **Auto-run fresh Codex read-only sign-off at the right cadence (fast UI iteration vs. immediate non-L0 gate).** Only **multi-turn iterative** UI/style/copy polish (meeting the [review.md §1](./references/review.md#1-tiered-review-matrix-l0l3) L0 definition) or strictly local frontend presentation/interaction tweaks — with zero impact on frontend business rules/pricing/domain state transitions, backend/API, persistence, concurrency/revision consistency, auth/permissions, cross-layer contracts, or build/release/migration scripts — may defer Codex sign-off across turns: report back immediately after local verification (affected tests/build + live visual QA) noting sign-off is deferred, then run **one** consolidated fresh read-only sign-off before phase closeout or proposing `git commit`/`git push` (batches that remain strictly within [review.md §1](./references/review.md#1-tiered-review-matrix-l0l3)'s L0 definition keep the L0 exemption). **All other non-L0 changes** (including frontend business rules/domain state transitions, backend/API, persistence, concurrency/revision consistency, auth/permissions, cross-layer contracts, build/release/migration scripts, and standalone single-turn non-L0 edits — even if fixed mid-UI polish) require an **immediate** fresh read-only Codex sign-off right after local verification. Never self-review inside the same implementation `session_id`; bind `PASS` (`0 P0/P1`) strictly to the exact commit snapshot (verified staged state with no unstaged drift) or push commit range (`upstream..HEAD`), re-signing if the target changes (Round 1 full audit under a strict realism bar keeping stacked-precondition corner cases as non-blocking `P2`; Round 2 fresh convergence re-check focused on closing Round 1 blockers and new regressions; hard cap: 2 rounds).
+7. **Match the user's natural language for Codex Monitor readability.** Always pass a concise, human-readable `--label` in the **user's active conversation language** (avoid cryptic English engineering shorthand when conversing in another language), write the task brief/prompt in that same natural language, and explicitly instruct Codex to write its final report, plan, or review findings in that same natural language (keeping code identifiers, file paths, CLI commands, raw errors, and machine-readable `SIGN-OFF:` verdict lines verbatim). Exception: built-in `--mode review --review-flag <flag>` forbids `--prompt` (Codex CLI restriction), so still pass a natural-language `--label` there, or use `--mode exec --stage review --sandbox read-only` whenever you want to enforce output language and custom review criteria.
 
 ## Mode Routing
 
@@ -89,6 +90,7 @@ Replace `<skill_dir>` with this skill's directory (e.g. `~/.gemini/config/skills
   --sandbox read-only \
   --effort xhigh \
   --cwd /path/to/repo \
+  --label "Architecture plan: billing service" \
   --prompt "..."
 
 # 1. Implementation task (--stage backend under standard, or --stage frontend under swapped/supervisor;
@@ -110,6 +112,7 @@ Replace `<skill_dir>` with this skill's directory (e.g. `~/.gemini/config/skills
   --session "<session_id>" \
   --cwd "<cwd_from_round_1>" \
   --effort medium \
+  --label "Trim redundant checks in billing service" \
   --prompt "Keep the core implementation, remove redundant internal null-checks and mock-heavy tests in ..."
 
 # 3a. Built-in scoped review (uncommitted / --base main / --commit <sha>; no --prompt allowed by Codex CLI)
@@ -117,6 +120,7 @@ Replace `<skill_dir>` with this skill's directory (e.g. `~/.gemini/config/skills
   --mode review \
   --effort xhigh \
   --cwd /path/to/repo \
+  --label "Scoped diff review" \
   --review-flag --uncommitted
 
 # 3b. Custom-criteria read-only audit with explicit scope (L1: high, L2 R1: xhigh, L2 high-risk: max,
@@ -127,6 +131,7 @@ Replace `<skill_dir>` with this skill's directory (e.g. `~/.gemini/config/skills
   --sandbox read-only \
   --effort xhigh \
   --cwd /path/to/repo \
+  --label "Final read-only review" \
   --prompt "Audit uncommitted git changes for real reproducible bugs, contract drift, race conditions, and boundary failures."
 
 # 4. L3 final-gate audit (ONLY after explicit user approval, explicit user request,
@@ -141,5 +146,6 @@ Replace `<skill_dir>` with this skill's directory (e.g. `~/.gemini/config/skills
   --model gpt-6.3-astra \
   --effort ultra \
   --cwd /path/to/repo \
+  --label "L3 release security audit" \
   --prompt "Perform a read-only L3 release/security audit of uncommitted changes..."
 ```

@@ -218,9 +218,17 @@ test('store sorts running first, flags stale pids, blocks traversal, and clears 
     const unrelatedPath = path.join(dir, 'settings.json');
     fs.writeFileSync(unrelatedPath, JSON.stringify({ theme: 'dark' }), 'utf8');
 
-    // Clear removes finished + stale but keeps live run and never deletes log/out/unrelated files
+    // Scoped clear removes only confirmed finished runIds and never deletes active or unconfirmed runs
+    const scopedClear = clearFinishedRuns(dir, { runIds: ['run-done', 'run-live'] });
+    assert.equal(scopedClear.removed, 1);
+    assert.equal(scopedClear.kept, 2);
+    assert.equal(fs.existsSync(path.join(dir, 'run-done.json')), false);
+    assert.equal(fs.existsSync(path.join(dir, 'run-stale.json')), true);
+    assert.equal(fs.existsSync(path.join(dir, 'run-live.json')), true);
+
+    // Unscoped clear removes remaining finished/stale runs while keeping live run and log/out/unrelated files
     const cleared = clearFinishedRuns(dir);
-    assert.equal(cleared.removed, 2);
+    assert.equal(cleared.removed, 1);
     assert.equal(cleared.kept, 1);
     assert.equal(fs.existsSync(log1), true);
     assert.equal(fs.existsSync(out1), true);

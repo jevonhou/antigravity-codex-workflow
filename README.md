@@ -1,18 +1,33 @@
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="./assets/hero-en-dark.svg" />
-    <source media="(prefers-color-scheme: light)" srcset="./assets/hero-en-light.svg" />
-    <img alt="antigravity-codex-workflow: Focused dual-tool Agent Skill for Google Antigravity and OpenAI Codex CLI" src="./assets/hero-en-light.svg" width="100%" />
-  </picture>
-</p>
+<div align="center">
+
+<img src="./assets/logo.svg" width="76" height="76" alt="antigravity-codex-workflow Pulse Logo" />
 
 # antigravity-codex-workflow
 
-English | [简体中文](./README.zh-CN.md)
+**A focused Agent Skill & live SEP-1865 Monitor for Google Antigravity (Gemini) × OpenAI Codex CLI.**
 
-**A focused Agent Skill for people who use both Google Antigravity (Gemini) and OpenAI Codex CLI — so the two tools actually complement each other instead of getting in each other's way.**
+<p>
+  <strong>English</strong> &nbsp;·&nbsp; <a href="./README.zh-CN.md">简体中文</a>
+</p>
 
-If you use both tools day to day, you already know the pairing makes sense: Gemini is great at product feel, UI, and visual polish; Codex is great at backend rigor and catching bugs. Yet calling raw `codex exec` from Antigravity quickly runs into four familiar headaches:
+<p>
+  <sub>SEP-1865 MCP App &nbsp;·&nbsp; 4 Switchable Roles &nbsp;·&nbsp; Zero Runtime Deps &nbsp;·&nbsp; Zero Global Injection &nbsp;·&nbsp; MIT</sub>
+</p>
+
+<br />
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/monitor-en-dark.png" />
+  <source media="(prefers-color-scheme: light)" srcset="./assets/monitor-en-light.png" />
+  <img alt="Codex Monitor — live SEP-1865 MCP App side pane with 3D Pulse hardware stage, one-click role switching, and live conversation-grouped runs" src="./assets/monitor-en-light.png" width="100%" />
+</picture>
+
+</div>
+
+<br />
+
+If you use both Google Antigravity and OpenAI Codex CLI day to day, you already know the pairing makes sense: Gemini excels at product feel, UI, and visual polish; Codex excels at backend rigor and catching real bugs. Yet calling raw `codex exec` from Antigravity quickly runs into four familiar headaches:
+
 1. **Noisy logs**: MCP and hook startup spam floods Antigravity's context window on every call.
 2. **Polite agreement**: Show Codex your draft plan first and it anchors on it instead of surfacing real structural flaws.
 3. **Defensive bloat & bad delegation**: Left unchecked, Codex pads internal helpers with redundant null-checks and mock-heavy tests — or you waste more time prompting and reviewing a 20-line edit than just making it locally.
@@ -124,7 +139,34 @@ Once installed as a plugin, open **Codex Monitor** anytime from Antigravity's le
 
 ---
 
-## The 6 Guardrails Handled Under the Hood
+## Codex Monitor (SEP-1865 Native Side Pane)
+
+Open **Codex Monitor** anytime from Antigravity's left sidebar or right auxiliary pane (`+`) to watch live runs at **zero token cost**, swap roles in one click, and configure model & effort presets without touching config files:
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/monitor-features-en-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="./assets/monitor-features-en-light.png" />
+    <img alt="Codex Monitor feature showcase — per-stage model & effort presets on the left, live run inspector with GFM Markdown reports on the right" src="./assets/monitor-features-en-light.png" width="100%" />
+  </picture>
+</p>
+
+- **Per-Stage Model & Effort Presets**: Tune `plan`, `frontend`, `backend`, `review`, `trim`, and `imagegen` independently (globally or per project) with tactile effort sliders and one-click stage reset.
+- **One-Click Role Switching (`⇄`)**: Toggle `standard ↔ swapped` or `supervisor ↔ codex-lead` globally or per project — persisted cleanly in `roles.v1.tsv` for both Bash and Node.
+- **Structured Run Inspector**: Browse live commands, touched files, GFM Markdown reports (with clickable local file links and 1-click copy), and bounded raw log tails.
+- **Offline & Zero-Injection**: Single-file offline bundle (`~1.0 MiB`), zero external CDNs, zero runtime `npm` deps, light/dark + EN/ZH auto-sync, and never reads account credentials or Keychain.
+
+---
+
+## Architecture & The 6 Guardrails
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/hero-en-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="./assets/hero-en-light.svg" />
+    <img alt="antigravity-codex-workflow architecture blueprint — Google Antigravity orchestrator, run_codex.sh + Codex Monitor conduit, and OpenAI Codex CLI execution & audit engine" src="./assets/hero-en-light.svg" width="100%" />
+  </picture>
+</p>
 
 | # | Mechanism | What Headache It Eliminates | Reference |
 | :-: | :--- | :--- | :--- |
@@ -236,13 +278,17 @@ antigravity-codex-workflow/
 │   ├── logo.svg
 │   ├── hero-en-light.svg / hero-en-dark.svg
 │   ├── hero-zh-light.svg / hero-zh-dark.svg
+│   ├── monitor-en-light.png / monitor-en-dark.png
+│   ├── monitor-zh-light.png / monitor-zh-dark.png
+│   ├── monitor-features-en-light.png / monitor-features-en-dark.png
+│   ├── monitor-features-zh-light.png / monitor-features-zh-dark.png
 │   └── social-preview.png
 ├── mcp/
 │   ├── server.mjs                     # Zero-runtime-dep MCP stdio server (SEP-1865)
 │   ├── store.mjs                      # Local run-state & liveness store
 │   ├── log-parser.mjs                 # Bounded real-time Codex CLI log parser
-│   ├── app.html                       # Self-contained monitor UI bundle (< 1 MiB)
-│   └── ui/                            # Source & esbuild script for app.html
+│   ├── app.html                       # Self-contained monitor UI bundle (~1.0 MiB, < 10 MiB)
+│   └── ui/                            # Source, 3D WebP assets & esbuild script for app.html
 ├── skills/
 │   └── codex-worker/
 │       ├── SKILL.md

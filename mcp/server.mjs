@@ -133,7 +133,13 @@ function buildToolsList() {
       description: 'Remove finished run metadata entries while keeping active runs untouched.',
       inputSchema: {
         type: 'object',
-        properties: {},
+        properties: {
+          runIds: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Optional list of confirmed finished runIds to clear.',
+          },
+        },
         additionalProperties: false,
       },
       _meta: {
@@ -517,13 +523,23 @@ export function handleRequest(request, env = process.env) {
       }
 
       if (name === 'codex_monitor_clear_history') {
-        const cleared = clearFinishedRuns(stateDir);
+        if (args.runIds !== undefined && !Array.isArray(args.runIds)) {
+          return ok({
+            isError: true,
+            content: [{ type: 'text', text: 'Invalid runIds parameter: expected an array of run IDs.' }],
+            structuredContent: { error: 'invalid_run_ids' },
+          });
+        }
+        const cleared = clearFinishedRuns(
+          stateDir,
+          Array.isArray(args.runIds) ? { runIds: args.runIds } : undefined,
+        );
         const snapshot = listRuns(stateDir, {}, env);
         return ok({
           content: [
             {
               type: 'text',
-              text: `Cleared ${cleared.removed} finished run(s); ${cleared.kept} active kept.`,
+              text: `Cleared ${cleared.removed} finished run(s); ${cleared.kept} kept.`,
             },
           ],
           structuredContent: { ...cleared, snapshot },

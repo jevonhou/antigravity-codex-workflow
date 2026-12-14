@@ -7,6 +7,8 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const templatePath = path.join(__dirname, 'index.html');
 const entryPath = path.join(__dirname, 'app.mjs');
+const activeAssetPath = path.join(__dirname, 'assets', 'pulse-active.webp');
+const idleAssetPath = path.join(__dirname, 'assets', 'pulse-idle.webp');
 const outPath = path.resolve(__dirname, '..', 'app.html');
 
 const bundle = await esbuild.build({
@@ -23,6 +25,14 @@ const bundle = await esbuild.build({
 const jsCode = bundle.outputFiles[0]?.text || '';
 if (!jsCode) {
   throw new Error('Failed to bundle mcp/ui/app.mjs');
+}
+
+function readWebpDataUri(filePath) {
+  if (!fs.existsSync(filePath)) {
+    throw new Error(`Missing Pulse UI asset: ${filePath}`);
+  }
+  const b64 = fs.readFileSync(filePath).toString('base64');
+  return `data:image/webp;base64,${b64}`;
 }
 
 function collectBundledNotices(metafile) {
@@ -63,22 +73,38 @@ const noticeComment = thirdPartyNotices
   ? `<!--\nThird-Party Notices for Bundled Dependencies:\n\n${thirdPartyNotices}\n-->\n`
   : '';
 
-const template = fs.readFileSync(templatePath, 'utf8');
-const placeholder = '<!-- INLINE_APP_SCRIPT -->';
-if (!template.includes(placeholder)) {
-  throw new Error(`Missing ${placeholder} in ${templatePath}`);
+const activeImgUri = readWebpDataUri(activeAssetPath);
+const idleImgUri = readWebpDataUri(idleAssetPath);
+
+let template = fs.readFileSync(templatePath, 'utf8');
+const scriptPlaceholder = '<!-- INLINE_APP_SCRIPT -->';
+const activePlaceholder = '__PULSE_ACTIVE_IMG__';
+const idlePlaceholder = '__PULSE_IDLE_IMG__';
+
+for (const token of [scriptPlaceholder, activePlaceholder, idlePlaceholder]) {
+  if (!template.includes(token)) {
+    throw new Error(`Missing ${token} in ${templatePath}`);
+  }
 }
 
 // Escape closing script tags defensively before inlining into HTML.
-// Use a replacer function so `$&` / `$$` / `$'` sequences in minified JS are never interpreted.
+// Use replacer functions so `$&` / `$$` / `$'` sequences are never interpreted.
 const safeJs = jsCode.replace(/<\/script>/gi, '<\\/script>');
-const rendered = template.replace(placeholder, () => `<script>${safeJs}</script>`);
+let rendered = template
+  .replaceAll(activePlaceholder, () => activeImgUri)
+  .replaceAll(idlePlaceholder, () => idleImgUri)
+  .replace(scriptPlaceholder, () => `<script>${safeJs}</script>`);
+
 const html = noticeComment
   ? rendered.replace(/^<!doctype html>\r?\n/i, (m) => `${m}${noticeComment}`)
   : rendered;
-if (html.includes(placeholder)) {
-  throw new Error('Template placeholder leaked into built HTML');
+
+for (const token of [scriptPlaceholder, activePlaceholder, idlePlaceholder]) {
+  if (html.includes(token)) {
+    throw new Error(`Template placeholder ${token} leaked into built HTML`);
+  }
 }
+
 // Validate bundled JS parses cleanly before writing.
 new Function(safeJs);
 fs.writeFileSync(outPath, html, 'utf8');

@@ -26,10 +26,11 @@ Use your Workhorse model (pass `--stage plan` so Monitor `plan` presets apply; o
   --sandbox read-only \
   --effort xhigh \
   --cwd /path/to/repo \
+  --label "<short human-readable label in user's language>" \
   --prompt "..."
 ```
 
-Prompt template:
+Prompt template (write in the user's conversation language):
 
 ```text
 Perform a strict READ-ONLY architectural planning pass (do NOT modify any files).
@@ -40,7 +41,7 @@ USER REQUIREMENT (VERBATIM):
 CONTEXT POINTERS:
 <relevant repo paths / existing entry points / runtime constraints>
 
-OUTPUT REQUIREMENTS (concise, high-signal):
+OUTPUT REQUIREMENTS (concise, high-signal; write in the user's conversation language in plain natural prose, keeping code identifiers, file paths, and commands verbatim):
 1. Recommended architecture, data flow, and contract boundaries
 2. Top 3-5 concrete failure modes, edge cases, or concurrency/migration risks grounded in the actual codebase
 3. Key trade-offs and rejected alternatives (with reasons)
