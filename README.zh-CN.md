@@ -171,7 +171,7 @@ mkdir -p "$(dirname "$TARGET")" && cp -R skills/codex-worker "$TARGET"
 | # | 机制 | 实际帮你省什么心 | 对应文件 |
 | :-: | :--- | :--- | :--- |
 | **01** | **零噪音封装（`run_codex.sh`）** | 机械屏蔽 MCP/Hook 刷屏日志、只回传 `-o` 干净终稿、`resume` 严格校验 UUID、通过 `main "$@"` 一次性载入内存免疫长任务中途更新脚本截断、通过 `CODEX_WORKER_ACTIVE=1` 阻止嵌套套娃、支持 `--worktree` 隔离，并在取消时清理整个子进程组（`TERM` → 有界 `KILL`）后再输出工作树快照。 | [`run_codex.sh`](./skills/codex-worker/scripts/run_codex.sh) |
-| **02** | **双盲独立规划 + 至多 1 轮互批** | 只把原始需求和代码路径给 Codex（绝不传入 Antigravity 草稿），避免先入为主的思路锚定；两边大方向真有分歧时才互批 1 轮，绝不吵个没完。 | [`plan.md`](./skills/codex-worker/references/plan.md) |
+| **02** | **两档只读规划（严格双盲 + 轻量审稿）** | 重大/不可逆架构走**严格双盲**（只传用户原始需求与代码路径、不传草稿也不加人为条框，分歧时至多互批 1 轮）；常规中型功能走**小安初稿 → Codex 自然只读审稿 → 核实定稿**，既省时间又不丢独立视角。 | [`plan.md`](./skills/codex-worker/references/plan.md) |
 | **03** | **一键切换协作角色（`roles.md`）** | 随时在 Codex Monitor 侧栏点 `⇄` 或运行 `run_codex.sh --swap-role` 切换四档对称分工：`standard`（AGY 前端 × Codex 后端）、`swapped`（Codex 前端设计 × AGY 后端）、`supervisor`（Codex 全栈 × AGY 总控验收）、`codex-lead`（AGY 全栈 × Codex 架构终审）；状态独立存在 `roles.v1.tsv`（纯 Bash 3.2 与 Node 双端零依赖）。 | [`roles.md`](./skills/codex-worker/references/roles.md) |
 | **04** | **防过度防御 + 测试预算** | 约束 Codex 只在外层入口做参数校验，内部代码直来直去、不乱加无用抽象和水测试；交付必查 `git diff --stat`，臃肿就直接裁剪或续跑返修。 | [`backend.md`](./skills/codex-worker/references/backend.md) |
 | **05** | **L0–L3 审查 + 两档终审门禁** | 按 `review.md` §1 分级表定义执行 L0 豁免；多轮纯 UI/局部展示交互快改快回、收口前一次总审，其余非 L0 改动（含前端业务规则/领域状态、后端/契约/并发/脚本及独立单轮改动）当场必审；审查以静态源码精读+既有测试为主、R2 默认降档 `high` 且将 `HEAD` 既有历史边缘问题归为非阻塞 `P2`；所有非 L0 改动提请提交/推送前须由**新开只读会话**对精确待提交快照或待推送范围确认达 `0 P0/P1` 放行（硬上限 2 轮）。 | [`review.md`](./skills/codex-worker/references/review.md) |
@@ -188,7 +188,7 @@ mkdir -p "$(dirname "$TARGET")" && cp -R skills/codex-worker "$TARGET"
 | 场景 / 档位 | 推荐模型档 | `--effort` | 怎么用、什么时候要问你 |
 | :--- | :--- | :--- | :--- |
 | **轻量 / 定点小修 / 出图** | 主力档（如 `gpt-6.3-astra`） | `medium` | `<=3` 文件定点小修或明确清单返修、`resume` 裁剪臃肿测试、批量 `imagegen`、极小 R2 复核 |
-| **常规开发 / L1 / R2 复核** | 主力档（如 `gpt-6.3-astra`） | `high` | 默认平衡主力档：常规中小前后端功能、L1 常规审查、R2 收敛复核 |
+| **常规开发 / 中型审稿 / L1 / R2** | 主力档（如 `gpt-6.3-astra`） | `high` | 默认平衡主力档：常规中小前后端功能、中型功能规划审稿、L1 常规审查、R2 收敛复核 |
 | **双盲规划 / 复杂开发 / L2 首审** | 主力档（如 `gpt-6.3-astra`） | `xhigh` | 双盲架构规划与 1 轮互批、复杂架构/跨层并发/状态机/大模块开发、L2 跨模块 R1 首轮深审 |
 | **高风险规划 / 高风险 L2** | 主力档（如 `gpt-6.3-astra`） | `max` | 不可逆核心迁移/鉴权/同步规划、极端并发/算法、鉴权/资金/发版脚本高风险审查 |
 | **终审门禁 / L3 审查** | 主力档 + `ultra`，或独立旗舰档 + `max` | `ultra` / `max` | 关键发版终审或 L2 没挖出来的疑难 Bug——**必须先征得你同意（或已在 Monitor 预设里显式配好），绝不自动调用** |
