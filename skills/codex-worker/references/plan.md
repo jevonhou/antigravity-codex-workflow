@@ -10,6 +10,8 @@ Use Codex as an independent read-only second architectural brain **before** writ
 | **Track B: Draft Plan Review** | Routine medium features: clear multi-file feature additions or single-module evolutions where full dual-blind is heavier than needed, yet unilateral planning still risks blind spots | Antigravity drafts the plan first, then hands the goal, repo pointers, and draft to a read-only Codex session for an open-ended natural review, verifies every point in code, and finalizes | `high` |
 | **Skip Planning** | Trivial edits, localized UI/copy tweaks, small bugfixes, or obvious cheaply reversible changes | Proceed directly to implementation | None |
 
+Decision order: (1) use **Track A** for major, risky, or hard-to-reverse changes; (2) **skip planning** for trivial or obviously reversible small changes; (3) default to **Track B** for remaining routine medium features.
+
 > Under `swapped` or `codex-lead` in [roles.md](./roles.md), Codex's independent proposal in Track A carries extra weight as the lead technical/design proposal, still verified against real source code by Antigravity before execution.
 
 ---
@@ -53,7 +55,7 @@ Please propose your independent plan grounded in the actual codebase, explicitly
 
 ### Optional 1-Round Cross-Critique (Only on Material Divergence)
 
-Skip this step if both blind plans largely agree. Trigger it **only** when the two plans show a material structural disagreement or the decision is hard to reverse (core schema, sync protocol, major infra lock-in):
+Skip this step if both blind plans largely agree. Trigger it **only** when the two plans show a material structural disagreement (irreversible high-stakes decisions are already covered by Track A's `max` effort tier):
 
 1. Reuse Codex's existing planning session with read-only locked (`--mode resume --stage plan --session <session_id> --cwd "<cwd_from_round_1>" --sandbox read-only --effort xhigh`, omitting `--effort` when covered by `plan` presets) and pass Antigravity's independent plan, asking Codex naturally to critique it against the codebase.
 2. In parallel, Antigravity critiques Codex's plan against real codebase facts, product/UX fit, and over-engineering risk.

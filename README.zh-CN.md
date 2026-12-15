@@ -196,7 +196,7 @@ mkdir -p "$(dirname "$TARGET")" && cp -R skills/codex-worker "$TARGET"
 > **配合 Antigravity 原生 `Orchestrator` 模式使用**：本工作流与 Antigravity 内置的 **Orchestrator**（旗舰主控模型 + 轻量执行模型）天然互补、零冲突：
 > - **主控模型（Orchestrator）**（接上 Codex 后日常开 `high` 档通常已绰绰有余）专职产品理解、架构与契约锁定、审 Diff 和实屏视觉把关。
 > - **执行模型（Executor）**承担快速搜代码、跑构建/宿主测试与调用 `run_codex.sh`（默认分工下也负责轻量前端/UI 改动）。
-> - **本地 Codex CLI** 提供真正的跨厂商独立第二大脑，既负责双盲规划与非 L0 改动的提交前干净只读终审，也按当前角色承担后端/纯逻辑、前端界面设计（`swapped`）或全栈里程碑编码（**Supervisor Mode**）——走你独立的 Codex 额度池，与 Antigravity 双核并行分摊额度消耗。
+> - **本地 Codex CLI** 提供真正的跨厂商独立第二大脑，既负责两档只读规划与非 L0 改动的提交前干净只读终审，也按当前角色承担后端/纯逻辑、前端界面设计（`swapped`）或全栈里程碑编码（**Supervisor Mode**）——走你独立的 Codex 额度池，与 Antigravity 双核并行分摊额度消耗。
 > - **堵住长上下文与碎轮询漏斗**：后台派单并完成必要的只读前瞻后，让 Antigravity 被动等完成通知，不要在长对话里反复查进度（装了插件直接看 **Codex Monitor** 面板、**0 Token 消耗**，纯 Skill 安装直接等宿主完成通知即可）；跑完一个大里程碑后及时 `/compact` 或开新对话，避免 200K+ 上下文滚雪球放大每一轮消耗。
 > - 如果想在某个项目**长期默认开启 Supervisor Mode** 而不想每次对话重说，在该项目 `AGENTS.md` 或个人规则里加一行（例如“默认启用 `codex-worker` Supervisor Mode”）即可。
 

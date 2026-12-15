@@ -2,7 +2,7 @@
   "name": "codex-worker",
   "displayName": "Codex Worker",
   "version": "0.3.0",
-  "description": "Pair Antigravity with local OpenAI Codex CLI via one-click switchable roles, blind planning, L0-L3 sign-off, and a live SEP-1865 side-pane monitor.",
+  "description": "Pair Antigravity with local OpenAI Codex CLI via one-click switchable roles, two-track read-only planning, L0-L3 sign-off, and a live SEP-1865 side-pane monitor.",
   "logo": "assets/logo.svg",
   "repository": "https://github.com/jevonhou/antigravity-codex-workflow",
   "suggestedPrompts": [

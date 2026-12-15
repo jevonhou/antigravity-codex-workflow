@@ -1,18 +1,14 @@
 ---
 name: codex-worker
 description: >-
-  Pair Antigravity (Gemini) with local OpenAI Codex CLI (`codex exec`) via one-click switchable
-  roles (`standard`, `swapped`, `supervisor`, `codex-lead`), zero global rules, and L0-L3 sign-off.
-  Trigger on:
-  (1) role swap / Codex UI design ("换角色", "角色互换", "让 Codex 写前端", "swap roles",
-      "let Codex design UI") -> `roles.md`;
-  (2) non-trivial planning ("方案拿不准", "architecture", medium feature design) -> two-track read-only plan (strict blind + cap 1 critique for major architecture, or natural draft review for routine medium features);
-  (3) frontend, backend, API, DB, or pure logic ("加上会员订阅", "add billing")
-      -> dispatch per active role + anti-bloat guardrails;
-  (4) quota-saving supervision ("省点额度", "你当总控监督", "just supervise")
-      -> `supervisor` mode (fresh Codex per milestone);
-  (5) pre-commit review ("提交前查查有没有坑") -> L0-L3 read-only review (cap 2); or
-  (6) illustrations ("配图", "hero illustrations") -> batched `imagegen`.
+  Pair Antigravity with local Codex CLI (`codex exec`) via switchable roles (`standard`, `swapped`,
+  `supervisor`, `codex-lead`), two-track planning, and L0-L3 sign-off. Trigger on:
+  (1) role swap / Codex UI ("换角色", "让 Codex 写前端", "swap roles") -> `roles.md`;
+  (2) planning ("方案拿不准", "architecture") -> `plan.md` (blind + cap 1 critique, or medium draft review);
+  (3) frontend/backend/API/DB/logic ("加上会员订阅", "add billing") -> role-aware dispatch + anti-bloat;
+  (4) supervision ("省点额度", "你当总控监督", "just supervise") -> `supervisor` (fresh Codex/milestone);
+  (5) review ("提交前查查有没有坑") -> L0-L3 read-only sign-off (cap 2);
+  (6) images ("配图", "hero illustrations") -> batched `imagegen`.
 ---
 
 # Codex Worker (Antigravity × Codex CLI)
@@ -29,9 +25,9 @@ Collaboration ownership is dynamically switchable at any time via **Codex Monito
 
 | Profile | Antigravity (Host Coordinator) | Codex CLI (`run_codex.sh`) | One-Click Swap |
 | :--- | :--- | :--- | :--- |
-| **`standard`** *(default)* | Architecture, frontend/UI/visuals, host/browser QA, diff gatekeeping | Backend/APIs, CLI/build scripts, UI-free pure logic, logic fixes, blind planning, read-only review | `↔ swapped` |
+| **`standard`** *(default)* | Architecture, frontend/UI/visuals, host/browser QA, diff gatekeeping | Backend/APIs, CLI/build scripts, UI-free pure logic, logic fixes, two-track read-only planning, read-only review | `↔ swapped` |
 | **`swapped`** | Backend/APIs, pure logic, orchestration, diff gatekeeping, live visual QA | Architecture proposals (read-only), **frontend/UI/visual design & implementation** (`--stage frontend`), read-only review | `↔ standard` |
-| **`supervisor`** | Architecture/contracts, orchestration, diff auditing, host/visual QA (zero production code by default) | **Full-stack implementation** (fresh session per milestone; [backend.md §4](./references/backend.md#4-supervisor-mode-quota-saving-full-delegation)), blind planning, read-only review | `↔ codex-lead` |
+| **`supervisor`** | Architecture/contracts, orchestration, diff auditing, host/visual QA (zero production code by default) | **Full-stack implementation** (fresh session per milestone; [backend.md §4](./references/backend.md#4-supervisor-mode-quota-saving-full-delegation)), two-track read-only planning, read-only review | `↔ codex-lead` |
 | **`codex-lead`** | **Full-stack implementation** (frontend + backend + tests), host/visual QA | **Tech lead / architect proposals** (read-only planning & contracts) + independent read-only review | `↔ supervisor` |
 
 > **Always preserved across all profiles**: Antigravity host orchestration & permissions, two-track read-only planning ([plan.md](./references/plan.md)), real host/visual QA on rendered UI, fresh read-only two-speed sign-off ([review.md §4](./references/review.md#4-post-review-closed-loop-mandatory)), spend-tier approvals, and unified batched raster `imagegen` ([imagegen.md](./references/imagegen.md)).

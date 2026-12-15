@@ -36,8 +36,8 @@
 
   <g id="planning">
     <rect x="48" y="172" width="348" height="88" rx="10" fill="#FFFFFF" stroke="#0F172A" stroke-width="1" stroke-opacity="0.10"/>
-    <text x="68" y="208" fill="#0F172A" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif" font-size="17" font-weight="700">Blind Planning &amp; Contracts</text>
-    <text x="68" y="235" textLength="288" lengthAdjust="spacingAndGlyphs" fill="#475569" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif" font-size="12.7" font-weight="400">Lock API schemas &amp; boundaries · zero draft bias</text>
+    <text x="68" y="208" fill="#0F172A" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif" font-size="17" font-weight="700">Two-Track Plan &amp; Contracts</text>
+    <text x="68" y="235" textLength="288" lengthAdjust="spacingAndGlyphs" fill="#475569" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif" font-size="12.7" font-weight="400">Lock schemas · blind arch or draft review</text>
   </g>
 
   <g id="roles">
@@ -82,9 +82,9 @@
   <g id="plan">
     <rect x="764" y="172" width="226" height="138" rx="10" fill="#FFFFFF" stroke="#0F172A" stroke-width="1" stroke-opacity="0.10"/>
     <text x="784" y="201" letter-spacing="0.55" fill="#1E60D5" font-family="'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace" font-size="11.5" font-weight="600">READ-ONLY · PLAN</text>
-    <text x="784" y="233" letter-spacing="-0.2" fill="#0F172A" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif" font-size="15.2" font-weight="700">Blind Co-Planner</text>
-    <text x="784" y="261" fill="#475569" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif" font-size="13.5" font-weight="400">Raw goal only · no draft</text>
-    <text x="784" y="284" fill="#475569" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif" font-size="13.5" font-weight="400">≤1 critique on conflict</text>
+    <text x="784" y="233" letter-spacing="-0.2" fill="#0F172A" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif" font-size="15.2" font-weight="700">Two-Track Co-Planner</text>
+    <text x="784" y="261" fill="#475569" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif" font-size="13.5" font-weight="400">Core arch: strict blind</text>
+    <text x="784" y="284" fill="#475569" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif" font-size="13.5" font-weight="400">Medium: draft plan review</text>
   </g>
 
   <g id="implementation">

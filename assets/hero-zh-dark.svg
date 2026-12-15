@@ -36,8 +36,8 @@
 
   <g id="planning">
     <rect x="48" y="172" width="348" height="88" rx="10" fill="#161920" stroke="#FFFFFF" stroke-width="1" stroke-opacity="0.10"/>
-    <text x="68" y="208" fill="#F8FAFC" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Source Han Sans SC', -apple-system, sans-serif" font-size="17" font-weight="700">双盲规划与接口契约</text>
-    <text x="68" y="235" fill="#94A3B8" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Source Han Sans SC', -apple-system, sans-serif" font-size="14" font-weight="400">锁定数据结构与边界 · 独立推演防锚定</text>
+    <text x="68" y="208" fill="#F8FAFC" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Source Han Sans SC', -apple-system, sans-serif" font-size="17" font-weight="700">两档规划与接口契约</text>
+    <text x="68" y="235" fill="#94A3B8" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Source Han Sans SC', -apple-system, sans-serif" font-size="14" font-weight="400">重大架构双盲 · 中型功能初稿自然审稿</text>
   </g>
 
   <g id="roles">
@@ -82,9 +82,9 @@
   <g id="plan">
     <rect x="764" y="172" width="226" height="138" rx="10" fill="#161920" stroke="#FFFFFF" stroke-width="1" stroke-opacity="0.10"/>
     <text x="784" y="201" letter-spacing="0.55" fill="#4B8BFF" font-family="'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace" font-size="11.5" font-weight="600">READ-ONLY · PLAN</text>
-    <text x="784" y="233" fill="#F8FAFC" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Source Han Sans SC', -apple-system, sans-serif" font-size="17" font-weight="700">双盲独立规划</text>
-    <text x="784" y="261" fill="#94A3B8" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Source Han Sans SC', -apple-system, sans-serif" font-size="13.5" font-weight="400">仅传原始需求与代码路径</text>
-    <text x="784" y="284" fill="#94A3B8" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Source Han Sans SC', -apple-system, sans-serif" font-size="13.5" font-weight="400">真分歧至多 1 轮互批</text>
+    <text x="784" y="233" fill="#F8FAFC" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Source Han Sans SC', -apple-system, sans-serif" font-size="17" font-weight="700">两档只读规划</text>
+    <text x="784" y="261" fill="#94A3B8" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Source Han Sans SC', -apple-system, sans-serif" font-size="13.5" font-weight="400">重大架构：严格双盲推演</text>
+    <text x="784" y="284" fill="#94A3B8" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Source Han Sans SC', -apple-system, sans-serif" font-size="13.5" font-weight="400">中型功能：自然审稿把关</text>
   </g>
 
   <g id="implementation">
