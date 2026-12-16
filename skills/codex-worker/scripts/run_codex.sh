@@ -2,8 +2,9 @@
 set -euo pipefail
 
 cleanup() {
-  if [[ ${#CLEANUP_FILES[@]} -gt 0 ]]; then
-    rm -f -- "${CLEANUP_FILES[@]}"
+  if [[ -n "$PROMPT_FILE" ]]; then rm -f -- "$PROMPT_FILE"; fi
+  if [[ -n "$RUN_OUT_FILE" && "$RUN_OUT_FILE" != "$SAVED_REPORT" ]]; then
+    rm -f -- "$RUN_OUT_FILE"
   fi
 }
 
@@ -303,50 +304,6 @@ resolve_disk_role() {
   fi
 }
 
-# BSD and GNU stat use different flags.
-role_lock_stale() {
-  local stamp
-  stamp="$(stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null)" || return 1
-  (( $(date +%s) - stamp > 10 ))
-}
-
-cleanup_role_lock() {
-  if [[ -n "$ROLE_TMP" ]]; then rm -f -- "$ROLE_TMP"; fi
-  # Remove only our marker. A new nonempty lock is safe from rmdir.
-  if [[ -f "$ROLE_LOCK/pid-$$" ]]; then
-    rm -f -- "$ROLE_LOCK/pid-$$"
-    rmdir -- "$ROLE_LOCK" 2>/dev/null || true
-  fi
-  rm -f -- "$ROLE_CANDIDATE/pid-$$"
-  rmdir -- "$ROLE_CANDIDATE" "$ROLE_STAGE" 2>/dev/null || true
-}
-
-acquire_role_lock() {
-  local lock="$1" entry pid attempt=0
-  ROLE_LOCK="$lock"
-  ROLE_STAGE="$(mktemp -d "$lock.$$.XXXXXX")"
-  ROLE_CANDIDATE="$ROLE_STAGE/${lock##*/}"
-  trap cleanup_role_lock EXIT
-  mkdir -- "$ROLE_CANDIDATE"
-  : > "$ROLE_CANDIDATE/pid-$$"
-  # Give mv the PARENT, never the lock. The candidate already has the final
-  # basename, so mv calls rename(candidate, lock) even under contention.
-  until mv -f -- "$ROLE_CANDIDATE" "${lock%/*}/" 2>/dev/null; do
-    if [[ -d "$lock" && ! -L "$lock" ]] && role_lock_stale "$lock"; then
-      for entry in "$lock"/pid-*; do
-        [[ -f "$entry" ]] && role_lock_stale "$entry" || continue
-        pid="${entry##*/pid-}"
-        [[ "$pid" =~ ^[0-9]+$ ]] || continue
-        if kill -0 "$pid" 2>/dev/null; then continue; fi
-        rm -f -- "$entry"
-      done
-    fi
-    attempt=$((attempt + 1))
-    [[ "$attempt" -lt 100 ]] || role_error "timed out waiting for roles lock"
-    sleep 0.02
-  done
-}
-
 write_role() {
   local key="" i
   if [[ "$ROLE_SCOPE" == project ]]; then
@@ -380,7 +337,7 @@ write_role() {
     fi
   fi
   ROLE_GLOBAL="${ROLE_GLOBAL:-standard}"
-  ROLE_TMP="$(mktemp "$ROLE_FILE.tmp.XXXXXX")"
+  LOCK_TMP="$(mktemp "$ROLE_FILE.tmp.XXXXXX")"
   {
     printf 'version\t1\nrevision\t%s\nglobal\t%s\n' "$ROLE_REVISION" "$ROLE_GLOBAL"
     for ((i=0; i<${#ROLE_DIRS[@]}; i++)); do
@@ -388,8 +345,8 @@ write_role() {
         printf 'project\t%s\t%s\n' "${ROLE_DIRS[i]}" "${ROLE_VALUES[i]}"
       fi
     done
-  } > "$ROLE_TMP"
-  mv -f -- "$ROLE_TMP" "$ROLE_FILE"
+  } > "$LOCK_TMP"
+  mv -f -- "$LOCK_TMP" "$ROLE_FILE"
 }
 
 role_command() {
@@ -407,7 +364,7 @@ role_command() {
     umask 077
     [[ -n "$ROLE_FILE" ]] || role_error "role storage is disabled"
     mkdir -p -- "$(dirname -- "$ROLE_FILE")"
-    acquire_role_lock "$ROLE_FILE.lock"
+    acquire_state_lock "$ROLE_FILE.lock" roles
   fi
   read_roles
   if [[ "$ROLE_ACTION" != --get-role ]]; then write_role; fi
@@ -634,11 +591,7 @@ write_state_file() {
     state_sandbox=""
   fi
   local state_out_file=""
-  if [[ "$run_status" == "ok" && -s "$OUT_FILE" ]]; then
-    state_out_file="$OUT_FILE"
-  elif [[ "$OUT_USER_SET" -eq 0 && -s "$OUT_FILE" ]]; then
-    state_out_file="$OUT_FILE"
-  fi
+  if [[ -s "$SAVED_REPORT" ]]; then state_out_file="$SAVED_REPORT"; fi
   local exit_json="null"
   if [[ -n "$exit_code_val" ]]; then
     exit_json="$exit_code_val"
@@ -673,6 +626,7 @@ write_state_file() {
     printf '  "conversationTitle": "%s",\n' "$(json_escape "$CONVERSATION_TITLE")"
     printf '  "mode": "%s",\n' "$(json_escape "$MODE")"
     printf '  "stage": "%s",\n' "$(json_escape "$EFFECTIVE_STAGE")"
+    review_state_json
     printf '  "role": "%s",\n' "$ROLE"
     printf '  "roleSource": "%s",\n' "$(json_escape "$ROLE_SOURCE")"
     printf '  "presetSource": "%s",\n' "$(json_escape "$PRESET_SOURCE")"
@@ -728,25 +682,37 @@ extract_log_metadata() {
   fi
 }
 
+deliver_report() {
+  [[ "$EXIT_CODE" -eq 0 && "$OUT_USER_SET" -eq 1 ]] || return 0
+  if [[ -s "$RUN_OUT_FILE" && ! -d "$OUT_FILE" ]] &&
+     cp -- "$RUN_OUT_FILE" "$OUT_FILE" && [[ -f "$OUT_FILE" && -s "$OUT_FILE" ]]; then
+    SAVED_REPORT="$OUT_FILE"
+  else
+    echo "error: failed to deliver report to --out $OUT_FILE" >&2
+    SAVED_REPORT="$RUN_OUT_FILE"
+    EXIT_CODE=1
+  fi
+}
+
 emit_report() {
   local status_label="$1"
   local exit_code="$2"
   local git_dirty=""
 
-  extract_log_metadata
   local extracted_session="$EXTRACTED_SESSION"
   local tokens_used="$EXTRACTED_TOKENS"
   local report_cwd="$REPORT_CWD"
 
   echo "status: $status_label (exit $exit_code)"
   echo "mode: $MODE"
+  report_review
   printf 'role: %s (%s)\n' "$ROLE" "$ROLE_SOURCE"
   [[ -n "$PRESET_SOURCE" ]] && echo "preset: $PRESET_SOURCE"
   echo "cwd: $report_cwd"
   [[ -n "$extracted_session" ]] && echo "session_id: $extracted_session"
   [[ -n "$tokens_used" ]] && echo "tokens_used: $tokens_used"
   [[ -n "$LOG_FILE" ]] && echo "log_file: $LOG_FILE"
-  [[ -n "$OUT_FILE" ]] && echo "out_file: $OUT_FILE"
+  [[ -s "$SAVED_REPORT" ]] && echo "out_file: $SAVED_REPORT"
 
   if [[ "$exit_code" -ne 0 && -d "$report_cwd" ]] && command -v git >/dev/null 2>&1; then
     git_dirty="$(git -C "$report_cwd" status --short 2>/dev/null | head -n 20 || true)"
@@ -869,9 +835,10 @@ terminate_child() {
     wait "$CHILD_PID" 2>/dev/null || true
     CHILD_PID=""
   fi
-  emit_report "interrupted (SIG$sig)" "$exit_code"
+  if [[ "$IS_REVIEW" -eq 1 ]]; then clear_review_verdict; fi
+  extract_log_metadata
   write_state_file "interrupted" "$exit_code" "$(iso_utc_now)"
-  cleanup
+  emit_report "interrupted (SIG$sig)" "$exit_code"
   exit "$exit_code"
 }
 
@@ -886,6 +853,10 @@ Options:
   --mode <exec|resume|review>   Execution mode (default: exec)
   --stage <name>                Optional workflow stage for preset lookup:
                                 plan | frontend | backend | review | trim | imagegen
+  --milestone <id>              Track reviews per project and milestone ([A-Za-z0-9._:-]+)
+  --review-round <1|2>          Review round (default: next round for this milestone)
+  --reset-review-round          Reset --milestone only with explicit user authorization.
+                                Use alone to reset, or with a review to restart at Round 1.
   --role <profile>              Override role for this run only (standard, swapped,
                                 supervisor, codex-lead)
   --get-role                    Show the effective role and disk revision
@@ -1005,7 +976,6 @@ main() {
   ROLE_SOURCE=""
   ROLE_PROJECT=""
   ROLE_FILE=""
-  ROLE_TMP=""
   ROLE_GLOBAL=""
   ROLE_REVISION=0
   ROLE_DIRS=()
@@ -1016,6 +986,9 @@ main() {
   SKIP_GIT_CHECK=1
   SESSION_ID=""
   REVIEW_SELECTOR=()
+  init_review_state
+  RUN_OUT_FILE=""
+  SAVED_REPORT=""
   OUT_FILE=""
   OUT_USER_SET=0
   LOG_FILE=""
@@ -1027,7 +1000,7 @@ main() {
   CONVERSATION_TITLE=""
   WRAPPER_START_TIME=""
   ADD_DIRS=()
-  CLEANUP_FILES=()
+  PROMPT_FILE=""
   CHILD_PID=""
   CHILD_ISOLATED=0
   LAUNCHING=0
@@ -1062,6 +1035,9 @@ main() {
       --scope) ROLE_SCOPE="${2:?missing value for --scope}"; shift 2 ;;
       --role) ROLE="${2:?missing value for --role}"; shift 2 ;;
       --stage) STAGE="${2:?missing value for --stage}"; shift 2 ;;
+      --milestone) validate_milestone "${2-}"; MILESTONE="$2"; shift 2 ;;
+      --review-round) set_review_round "${2-}"; shift 2 ;;
+      --reset-review-round) RESET_REVIEW=1; shift ;;
       --cwd) CWD="${2:?missing value for --cwd}"; CWD_SET=1; shift 2 ;;
       --model) MODEL="${2:?missing value for --model}"; MODEL_CLI_SET=1; shift 2 ;;
       --effort) EFFORT="${2:?missing value for --effort}"; EFFORT_CLI_SET=1; shift 2 ;;
@@ -1134,6 +1110,7 @@ main() {
   if [[ "$MODE" == resume && "$CWD_SET" -eq 0 ]]; then LOOKUP_CWD=""; fi
 
   STATE_DIR="$(resolve_state_root_dir)"
+  prepare_review
   CODEX_WORKER_ROLE="$(trim_env "${CODEX_WORKER_ROLE:-}")"
   if [[ -n "$ROLE" ]]; then
     [[ -z "$ROLE_ACTION" ]] || role_error "--role is only valid for a run"
@@ -1260,7 +1237,6 @@ main() {
   # Capture prompt into a temp file to avoid CLI flag injection (e.g. prompts starting with '-')
   # and OS argv length limits on large stdin inputs.
   PROMPT_FILE="$(mktemp "${TMP_BASE}/codex-prompt.XXXXXX")"
-  CLEANUP_FILES+=("$PROMPT_FILE")
   HAS_PROMPT=0
 
   if [[ "$PROMPT_SET" -eq 1 ]]; then
@@ -1303,10 +1279,10 @@ main() {
       exit 2
     fi
     RUN_OUT_FILE="$(mktemp "${TMP_BASE}/codex-run-out.XXXXXX")"
-    CLEANUP_FILES+=("$RUN_OUT_FILE")
   else
     OUT_FILE="$(mktemp "${TMP_BASE}/codex-out.XXXXXX")"
     RUN_OUT_FILE="$OUT_FILE"
+    SAVED_REPORT="$OUT_FILE"
   fi
 
   LOG_USER_SET=0
@@ -1331,6 +1307,7 @@ main() {
   # hardlink, or case-insensitive filesystem alias before truncating LOG_FILE.
   FINAL_OUT="$(resolve_final_path "$OUT_FILE")"
   FINAL_LOG="$(resolve_final_path "$LOG_FILE")"
+  guard_review_file
   if [[ "$OUT_FILE" == "$LOG_FILE" || "$FINAL_OUT" == "$FINAL_LOG" ]]; then
     echo "error: --out and --log must point to different files ($FINAL_OUT)" >&2
     exit 2
@@ -1422,15 +1399,16 @@ main() {
   fi
   CHILD_PID=""
 
-  if [[ "$OUT_USER_SET" -eq 1 && $EXIT_CODE -eq 0 && -s "$RUN_OUT_FILE" ]]; then
-    cp -- "$RUN_OUT_FILE" "$OUT_FILE"
-  fi
-
+  deliver_report
+  finish_review
   FINAL_STATUS="$([[ $EXIT_CODE -eq 0 ]] && echo "ok" || echo "failed")"
-  emit_report "$FINAL_STATUS" "$EXIT_CODE"
+  extract_log_metadata
   write_state_file "$FINAL_STATUS" "$EXIT_CODE" "$(iso_utc_now)"
+  emit_report "$FINAL_STATUS" "$EXIT_CODE"
 
   exit "$EXIT_CODE"
 }
 
+WRAPPER_PATH="$(resolve_final_path "${BASH_SOURCE[0]}")"
+source "${WRAPPER_PATH%/*}/review_state.sh"
 main "$@"

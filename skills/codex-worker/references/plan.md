@@ -66,10 +66,11 @@ Skip this step if both blind plans largely agree. Trigger it **only** when the t
 After both blind plans (and optional 1-round critique) complete:
 
 1. **Verify Codex's assumptions and disputed claims against real source code** (never merge blindly).
-2. Present ONE concise, human-readable proposal to the user with four clear sections:
+2. Present ONE concise, human-readable proposal to the user with five clear sections:
    - **Shared consensus** (where both independent plans converge)
    - **Adopted from Codex** (concrete engineering or edge-case catches)
    - **Rejected / adjusted** (and why, e.g., over-engineering or UX mismatch)
+   - **Module Responsibility & Boundary Contract** *(mandatory for multi-module, cross-layer, or new-subsystem work)*: lock a concise table defining for each module/layer: **(a) Owned read/write & canonical state responsibility**, **(b) One-way dependency direction**, **(c) Forbidden secondary derivations** (e.g., UI/projection layers must not recompute domain eligibility, budgets, or write side effects), and **(d) Size ceiling / explicit exemptions & concrete verification check** (default ceilings from `craft-architecture`; do not invent speculative file-count caps).
    - **Open trade-offs for the user** (stated neutrally with concrete consequences)
 
 ---
@@ -109,4 +110,4 @@ PROPOSED PLAN (BY ANTIGRAVITY):
 Please review this plan against the real code and share your honest feedback. Write in the user's conversation language in plain natural prose, keeping code identifiers, file paths, and commands verbatim.
 ```
 
-3. **Verify & Finalize (Antigravity)**: Check every point Codex raises against actual source code, integrate valid improvements into the final plan, and surface any meaningful trade-offs to the user before coding.
+3. **Verify & Finalize (Antigravity)**: Check every point Codex raises against actual source code, integrate valid improvements into the final plan, include the **Module Responsibility & Boundary Contract** whenever the change touches cross-layer state or introduces a new subsystem, and surface any meaningful trade-offs to the user before coding.

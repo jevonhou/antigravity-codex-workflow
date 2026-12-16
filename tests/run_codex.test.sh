@@ -16,7 +16,7 @@ trap 'rm -rf -- "$TMP_ROOT"' EXIT
 export TMPDIR="$TMP_ROOT"
 # Disable state tracking by default so unrelated tests never write to user state directories.
 export CODEX_WORKER_STATE_DIR=off
-unset CODEX_WORKER_ROLE CODEX_WORKER_ROLES_FILE CODEX_WORKER_PRESETS_FILE CODEX_WORKER_SANDBOX
+unset CODEX_WORKER_ACTIVE ANTIGRAVITY_CONVERSATION_ID CODEX_WORKER_ROLE CODEX_WORKER_ROLES_FILE CODEX_WORKER_PRESETS_FILE CODEX_WORKER_SANDBOX
 
 FAKE_BIN="$TMP_ROOT/bin"
 WORK_REPO="$TMP_ROOT/repo"
@@ -67,7 +67,7 @@ if [[ "${MOCK_CODEX_HOT_RELOAD:-0}" == "1" ]]; then
     if grep -q '"status": "running"' "$CODEX_WORKER_STATE_DIR"/*.json 2>/dev/null; then
       sleep 0.05
       # Overwrite the open inode. A rename would leave Bash reading the old file.
-      cat "$TMPDIR/hot-reload.next" >"$TMPDIR/hot-reload-run_codex.sh"
+      cat "$TMPDIR/hot-reload.next" >"$TMPDIR/run_codex.sh"
       break
     fi
     sleep 0.05
@@ -677,9 +677,9 @@ UNWRITABLE_OUT="$(
 assert_contains "$UNWRITABLE_OUT" "status: ok (exit 0)" "unwritable state dir does not fail run"
 
 # 11b. An in-place plugin update during wait must not change the rest of this run.
-HOT_WRAPPER="$TMP_ROOT/hot-reload-run_codex.sh"
+HOT_WRAPPER="$TMP_ROOT/run_codex.sh"
 HOT_STATE="$TMP_ROOT/hot-reload-runs"
-cp "$WRAPPER" "$HOT_WRAPPER"
+cp "$WRAPPER" "${WRAPPER%/*}/review_state.sh" "$TMP_ROOT/"
 {
   for _ in {1..70}; do echo '# hot reload padding shifts the script offsets'; done
   cat "$WRAPPER"
