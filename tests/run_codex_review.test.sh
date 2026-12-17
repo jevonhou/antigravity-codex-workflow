@@ -179,6 +179,9 @@ check_verdict veto 'ARCHITECTURE: BLOCK (2 structural violations)' BLOCK
 check_verdict function 'SIGN-OFF: BLOCK' BLOCK
 check_verdict sticky_signoff $'SIGN-OFF: BLOCK (0 P0, 1 P1)\nSIGN-OFF: PASS (0 P0, 0 P1)\nARCHITECTURE: PASS' BLOCK
 check_verdict sticky_arch $'ARCHITECTURE: BLOCK (1 structural violation)\nSIGN-OFF: PASS (0 P0, 0 P1)\nARCHITECTURE: PASS' BLOCK
+check_verdict fail_alias $'SIGN-OFF: FAIL\nARCHITECTURE: FAIL' BLOCK
+check_verdict fail_sticky $'SIGN-OFF: FAIL (1 P1)\nSIGN-OFF: PASS (0 P0, 0 P1)\nARCHITECTURE: PASS' BLOCK
+check_verdict fail_malformed $'SIGN-OFF: FAIL-soft\nARCHITECTURE: PASS' UNKNOWN
 check_verdict fenced_example $'```text\nSIGN-OFF: BLOCK (0 P0, 1 P1)\nARCHITECTURE: BLOCK (1 structural violation)\n```\nSIGN-OFF: PASS (0 P0, 0 P1)\nARCHITECTURE: PASS' PASS
 
 BEFORE_EMPTY="$(cat "$REVIEWS")"

@@ -198,7 +198,7 @@ parse_review_verdict() {
   local fence_open='^[[:space:]]*(`{3,}|~{3,})'
   local marker='^([[:space:]]*(([-*+]|[0-9]+[.)])[[:space:]]+)?)[*_`]*(SIGN-OFF|ARCHITECTURE)[*_`]*:'
   local markup='^(.*[[:space:]:])?(\*\*|__|`)(.+)(\*\*|__|`)([[:space:]:].*)?$'
-  local verdict='^(SIGN-OFF|ARCHITECTURE):[[:space:]]*(PASS|BLOCK)([[:space:]]+\([^()]*[^()[:space:]][^()]*\))?[[:space:]]*$'
+  local verdict='^(SIGN-OFF|ARCHITECTURE):[[:space:]]*(PASS|BLOCK|FAIL)([[:space:]]+\([^()]*[^()[:space:]][^()]*\))?[[:space:]]*$'
   while IFS= read -r line || [[ -n "$line" ]]; do
     line="${line%$'\r'}"
     if [[ -n "$fence" ]]; then
@@ -220,9 +220,12 @@ parse_review_verdict() {
     while [[ "$line" =~ $markup && "${BASH_REMATCH[2]}" == "${BASH_REMATCH[4]}" ]]; do
       line="${BASH_REMATCH[1]}${BASH_REMATCH[3]}${BASH_REMATCH[5]}"
     done
-    # Any valid top-level BLOCK sticks and cannot be silently overwritten by a later PASS.
+    # Any valid top-level BLOCK/FAIL sticks and cannot be silently overwritten by a later PASS.
     value=UNKNOWN
-    if [[ "$line" =~ $verdict ]]; then value="${BASH_REMATCH[2]}"; fi
+    if [[ "$line" =~ $verdict ]]; then
+      value="${BASH_REMATCH[2]}"
+      if [[ "$value" == FAIL ]]; then value=BLOCK; fi
+    fi
     if [[ "$field" == SIGN-OFF ]]; then
       if [[ "$value" == BLOCK ]]; then sign_off_blocked=1; fi
       if [[ "$sign_off_blocked" -eq 1 ]]; then SIGN_OFF=BLOCK; else SIGN_OFF="$value"; fi

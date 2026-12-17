@@ -84,6 +84,49 @@ End with BOTH explicit verdict lines verbatim:
 `ARCHITECTURE: PASS` or `ARCHITECTURE: BLOCK (<K> structural violations)`
 ```
 
+### 3c. Visual Design Director Critique (Explicit-Only, Read-Only)
+
+**Trigger policy (STRICT — NEVER auto-trigger)**: Run this track **ONLY** when the user explicitly asks for a Codex visual/design critique (e.g., *"让小柯审下视觉"*, *"让小柯看下图"*, *"找小柯挑挑视觉毛病"*, *"让小柯当设计总监看看"*, *"看看高级不高级"*, *"design critique"*). Never run it automatically after ordinary UI edits or big page updates where the user is already satisfied.
+
+- **Separate track from code sign-off**: Dispatch a fresh read-only Codex session (`--mode exec --stage review --sandbox read-only --effort xhigh`, **omitting `--milestone`** so it never consumes the code review 2-round cap). Reuse existing fresh live screenshots (or capture 3–10 orthogonal states first) and pass their absolute file paths so Codex inspects actual pixels via `view_image` before reading CSS/TSX.
+- **Bounded to 1 round**: Present verified Must-Fix and High-Leverage Polish findings to the user (or execute 1 consolidated polish pass + re-verify screenshots when authorized) — never loop across repeated subjective taste rounds.
+
+```text
+Perform a strict READ-ONLY live visual design critique as a Principal Product & Visual Design Director at a world-class consumer software studio (do NOT modify any files). Write in the user's conversation language in plain natural prose; do NOT flatter, do NOT invent nitpicks just to look busy, and do NOT preserve weak design merely because time was already spent building it.
+
+PROJECT & VISUAL ANCHOR:
+- Repository & design contract: <repo_path> (read project DESIGN.md / design system first; preserve the product's own visual identity)
+- Scope under review: <1-sentence summary of UI changed and any intentionally untouched/parallel areas>
+- Live screenshots to inspect (absolute paths):
+  <list 3-10 orthogonal screenshots: light/dark, empty/loading/error, expanded/interactive states>
+
+INSPECTION DISCIPLINE (EYES FIRST, SOURCE SECOND):
+Use `view_image` to inspect every screenshot above across two passes before checking styles:
+1. Pass 1 (First-time discerning user, 3-second gut check): Judge overall calm, restraint, focal clarity, and craft — spot any immediate "engineering/admin-panel/patched-together" feel.
+2. Pass 2 (Design Director deep dive across states + relevant CSS/TSX):
+   - Subtraction & restraint: Which borders, nested boxes, duplicate labels, heavy dividers, or visual noise should be removed or softened to immediately elevate craft?
+   - Hierarchy, typography & breathing room: Check scale/weight/ink contrast, CJK/Latin rhythm, spacing balance, alignment rails, and dark-mode surface depth.
+   - Semantics & micro-details: Interactive affordance vs. static labels, icon optical weight, badges, banners, and failure/empty states.
+   - Unseen blind spots: If a layout or interaction idea itself caps visual quality, propose a cleaner rethink boldly.
+
+AESTHETIC BAR:
+- Benchmark against world-class consumer software craft (Apple native, Linear, Things, editorial-grade desktop tools) WITHOUT copying other brands or flattening the product's established identity.
+- Never equate "premium" with extra shadows, gradients, glassmorphism, or decorative chrome; real polish comes from clear hierarchy, disciplined subtraction, and intentional details.
+
+PORTFOLIO TEST (ANSWER BEFORE WRITING FINDINGS):
+1. If this interface represented the product to the world long-term, would I sign my name under it?
+2. Placed in a top design studio's portfolio, which 2–3 details immediately look immature?
+3. Would a brand-new user understand, trust, and quietly admire the craft within 3 seconds?
+
+OUTPUT FORMAT (3–6 highest-leverage observations only; each item MUST cite screenshot filename + region + why it looks cheap/immature + concrete elevation fix; no vague adjectives):
+1. Honest overall assessment & strongest visual assets worth keeping
+2. Must-Fix (immediately cheapens craft, breaks trust, or creates visual conflict)
+3. High-Leverage Polish (moves the screen from 85 to 95 via subtraction, hierarchy, or detail)
+4. Optional Rethink (only if an underlying layout/interaction concept limits the ceiling)
+End with ONE explicit non-blocking design verdict line verbatim:
+`DESIGN-CRITIQUE: READY` or `DESIGN-CRITIQUE: POLISH (<N> must-fix, <M> polish)` or `DESIGN-CRITIQUE: RETHINK`
+```
+
 ## 4. Post-Review Closed Loop (Mandatory)
 
 1. **Verify every finding first (Antigravity)**:
