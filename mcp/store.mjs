@@ -217,7 +217,7 @@ function roleSummary(stateDir, presets, runs, env, cwd) {
     if (!ROLE_CONTROL.test(key) && (replace || !labels.has(key))) labels.set(key, label || key);
   }
   for (const [dir, entry] of Object.entries(presets.projects)) addProject(dir, entry.label, true);
-  for (const run of runs) addProject(run.cwd, run.projectName, false);
+  for (const run of runs) addProject(run.projectPath || run.cwd, run.projectName, false);
   const global = roles.global || 'standard';
   const globalSource = roles.global ? 'global' : 'default';
   const target = cwd ? checkedPath(cwd) : '';
@@ -700,12 +700,10 @@ export function getPresetsSnapshot(stateDir, env = process.env) {
   }
   for (const run of listed.runs) {
     if (run.model) ensureModel(run.model);
-    if (run.cwd && path.isAbsolute(run.cwd)) {
-      const key = run.cwd.length > 1 ? run.cwd.replace(/\/+$/, '') : run.cwd;
-      if (!projectsMap.has(key)) {
-        projectsMap.set(key, run.projectName || path.basename(key) || key);
-      }
-    }
+    const dir = run.projectPath || run.cwd;
+    if (!dir || !path.isAbsolute(dir)) continue;
+    const key = dir.length > 1 ? dir.replace(/\/+$/, '') : dir;
+    if (!projectsMap.has(key)) projectsMap.set(key, run.projectName || path.basename(key) || key);
   }
 
   const knownProjects = Array.from(projectsMap.entries()).map(([projPath, label]) => ({
@@ -904,14 +902,13 @@ function computeDurationMs(record, effectiveStatus, nowMs, logMtimeMs = null) {
   return Math.max(0, endMs - startMs);
 }
 
-function pickTitle(record) {
+function pickTitle(record, projectName) {
   const label = String(record.label || '').trim();
   if (label) return label;
   const preview = String(record.promptPreview || '').trim();
   if (preview) return preview;
   const mode = String(record.mode || 'exec').trim();
-  const project = record.cwd ? path.basename(record.cwd) : '';
-  return project ? `${mode} · ${project}` : `codex ${mode}`;
+  return projectName ? `${mode} · ${projectName}` : `codex ${mode}`;
 }
 
 function buildRunSummary(record, nowMs, { supersededLog = false, supersededOut = false } = {}) {
@@ -945,16 +942,16 @@ function buildRunSummary(record, nowMs, { supersededLog = false, supersededOut =
   const effectiveTokens =
     typeof record.tokensUsed === 'number' ? record.tokensUsed : parsed.tokensUsed;
 
-  const projectName =
-    effectiveCwd && effectiveCwd !== '(session default)' ? path.basename(effectiveCwd) : '';
+  const projectPath = (typeof record.projectPath === 'string' && record.projectPath) || effectiveCwd;
+  const projectName = projectPath === '(session default)' ? '' : path.basename(projectPath);
 
   const conversationId = String(record.conversationId || '').trim();
   const conversationTitle = String(record.conversationTitle || '').trim();
   const taskName = String(record.task || '').trim();
 
   let groupKind = 'project';
-  let groupKey = effectiveCwd ? `project:${effectiveCwd}` : 'project:unknown';
-  let groupTitle = projectName || effectiveCwd || 'Workspace';
+  let groupKey = projectPath ? `project:${projectPath}` : 'project:unknown';
+  let groupTitle = projectName || projectPath || 'Workspace';
 
   if (taskName) {
     groupKind = 'task';
@@ -985,7 +982,7 @@ function buildRunSummary(record, nowMs, { supersededLog = false, supersededOut =
   return {
     summary: {
       runId: record.runId,
-      title: pickTitle(record),
+      title: pickTitle(record, projectName),
       label: record.label || '',
       promptPreview: record.promptPreview || '',
       mode: record.mode || 'exec',
@@ -996,6 +993,7 @@ function buildRunSummary(record, nowMs, { supersededLog = false, supersededOut =
       effort: effectiveEffort,
       sandbox: effectiveSandbox,
       cwd: effectiveCwd,
+      projectPath,
       projectName,
       task: taskName,
       conversationId,

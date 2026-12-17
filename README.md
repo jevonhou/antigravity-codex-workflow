@@ -79,8 +79,8 @@ No need to memorize terms like "anti-bloat guardrails" or "L2 audit", and no nee
   *(Switches to **Supervisor / Full-Delegation Mode**: Antigravity writes zero production code by default, runs blind planning on complex milestones, scouts Milestone N+1 read-only while a fresh Codex session builds Milestone N, audits every diff, runs real host tests & visual QA, and enforces the two-speed fresh read-only sign-off cadence from `review.md` — gating core/cross-layer milestones before N+1 and signing off the exact non-L0 commit/push snapshot.)*
 - **Pre-commit sanity check**: *"Just finished a big batch of changes — check carefully for real bugs before we commit."*
   *(Automatically picks the right L0–L3 tier, enforces read-only review, verifies every finding against source code, and caps reviews at 2 rounds.)*
-- **Need page illustrations**: *"The landing page still needs a few hero and feature illustrations — generate and wire them in."*
-  *(Locks a shared visual brief — style, ratios, and negative space — batches all raster assets in one Codex `imagegen` call, and inspects them before wiring up, falling back cleanly if unavailable or if you prefer the native generator.)*
+- **Need page illustrations or an independent creative showdown**: *"The landing page still needs a few hero illustrations"* or *"Let both Antigravity and Codex propose a cover/UI direction independently so I can compare."*
+  *(Enforces cross-medium anti-anchoring: separates **Approved Execution** — shared contracts/briefs and batched Codex `imagegen` — from **Blind Exploration / Showdowns** — objective raw inputs only, isolated from rejected old templates/rules, with transparent side-by-side labeling.)*
 
 <details>
 <summary>Manual CLI installation (pick ONE option below)</summary>
@@ -175,7 +175,7 @@ Open **Codex Monitor** anytime from Antigravity's left sidebar or right auxiliar
 | **03** | **One-Click Switchable Roles (`roles.md`)** | Switch roles anytime via Codex Monitor (`⇄`) or `run_codex.sh --swap-role` across 5 profiles: `standard` (AGY FE × Codex BE), `swapped` (Codex FE/UI × AGY BE), `supervisor` (Codex full-stack × AGY QA), `codex-lead` (AGY full-stack × Codex architect/review), and `solo` (AGY full-stack + fresh subagent planning/review with `run_codex.sh` mechanical zero-Codex guard) — stored in `roles.v1.tsv` (pure Bash 3.2 + Node). | [`roles.md`](./skills/codex-worker/references/roles.md) |
 | **04** | **Anti-Over-Defense & Test Budget** | Enforces single-boundary validation, zero speculative abstractions, and proportional high-signal tests (`smoke-only` vs `high-signal`), backed by mandatory `git diff --stat` checks and `resume` trim passes. | [`backend.md`](./skills/codex-worker/references/backend.md) |
 | **05** | **L0–L3 Review + Two-Speed Sign-Off** | Applies the `review.md` §1 L0 skip matrix, keeps multi-turn local UI/presentation polish fast with one consolidated closeout review while immediately gating all other non-L0 edits (frontend business/domain logic, backend/contracts/concurrency/scripts, standalone turns), grounds audits in static source reading + existing tests, scales effort to risk (`L1/R2 high`, `L2 R1 xhigh`, high-risk `L2 max`, approval-gated `L3`), keeps pre-existing `HEAD` edge cases as non-blocking `P2`, and binds a fresh read-only `0 P0/P1` sign-off to the exact commit snapshot or push range (hard-capped at 2 rounds). | [`review.md`](./skills/codex-worker/references/review.md) |
-| **06** | **Unified Batched `imagegen`** | Locks a shared visual brief (style, aspect ratios, and text negative space) upfront, batches all raster creation through one Codex `imagegen` call straight into target directories, and inspects every asset before wiring it into code. | [`imagegen.md`](./skills/codex-worker/references/imagegen.md) |
+| **06** | **Two-Mode `imagegen` + Cross-Medium Anti-Anchoring** | Enforces **Core Rule 8** across architecture, UI, and raster assets: separates **Approved Execution** (Mode A batched `imagegen` with a locked shared brief) from **Blind Exploration / Showdowns** (Mode B two-way blind parallel execution, objective inputs only, `--cwd <project> --isolated-dir <tmp>` isolation preserving project roles/presets/Monitor grouping, and honest comparison labeling). | [`imagegen.md`](./skills/codex-worker/references/imagegen.md) |
 
 ---
 
@@ -187,8 +187,8 @@ Standard skill calls pass `--effort` explicitly (when omitted, Codex inherits CL
 
 | Tier | Recommended Model | `--effort` | Typical Use & Policy |
 | :--- | :--- | :--- | :--- |
-| **Fast / Trim / Targeted Fix** | Workhorse (e.g. `gpt-6.3-astra`) | `medium` | Targeted fixes (`<=3` files / checklist), `resume` diff-trimming, batched `imagegen`, tiny R2 re-checks |
-| **Routine / Draft Plan / L1 / R2** | Workhorse (e.g. `gpt-6.3-astra`) | `high` | Default balanced tier: routine small/medium frontend & backend features, routine medium draft plan review, L1 routine review, Round 2 convergence re-check |
+| **Fast / Trim / Targeted Fix** | Workhorse (e.g. `gpt-6.3-astra`) | `medium` | Targeted fixes (`<=3` files / checklist), `resume` diff-trimming, Mode A batched `imagegen`, tiny R2 re-checks |
+| **Routine / Draft Plan / Showdown / L1 / R2** | Workhorse (e.g. `gpt-6.3-astra`) | `high` | Default balanced tier: routine small/medium frontend & backend features, routine medium draft plan review, Mode B blind image showdown, L1 routine review, Round 2 convergence re-check |
 | **Deep / Blind Plan / L2 R1** | Workhorse (e.g. `gpt-6.3-astra`) | `xhigh` | Blind architecture planning & 1-round critique, complex architecture / cross-layer concurrency / large modules, L2 cross-module R1 closeout |
 | **High-Risk Plan / L2** | Workhorse (e.g. `gpt-6.3-astra`) | `max` | Irreversible migrations/auth/sync planning, hardest race/algorithm fixes, high-risk auth/billing/release audits |
 | **Final Gate / L3** | Workhorse + `ultra`, or Frontier + `max` | `ultra` / `max` | High-stakes release audit or unsolved RCA — **explicit user approval required (or pre-approved via explicit Monitor preset), never auto-triggered** |
@@ -245,8 +245,9 @@ skills/codex-worker/scripts/run_codex.sh \
   --cwd /path/to/repo \
   --prompt "Audit uncommitted changes for real reproducible bugs, contract drift, and race conditions."
 
-# Resume a previous session (--session is required; pass the exact `cwd:` printed in Round 1.
-# If Round 1 used --worktree, pass that worktree path — never the main repo path — so older and newer Codex CLIs stay isolated.)
+# Resume a previous session (--session is required; for normal/worktree runs pass the exact `cwd:` printed in Round 1.
+# If Round 1 used --worktree, pass that worktree path — never the main repo path — so older and newer Codex CLIs stay isolated.
+# If Round 1 used --isolated-dir, OMIT --cwd instead of passing the temporary `cwd:` so run_codex.sh restores projectPath and project solo guards.)
 skills/codex-worker/scripts/run_codex.sh \
   --mode resume \
   --session "<session_id>" \

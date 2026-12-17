@@ -199,8 +199,10 @@ Options:
   --swap-role                   Swap standard/swapped or supervisor/codex-lead, or exit solo to standard
   --clear-role                  Remove the project override
   --scope <global|project>      Target for set/swap (default: global)
-  --cwd <dir>                   Working directory (default: current directory;
+  --cwd <dir>                   Project directory (default: current directory;
                                 in resume mode, omit to keep the session's original cwd)
+  --isolated-dir <dir>          exec only: launch Codex here, keeping --cwd as the project
+                                for roles.v1.tsv, presets.json and Codex Monitor grouping.
   --model <name>                Optional model override (defaults to $CODEX_WORKER_MODEL
                                 or ~/.codex/config.toml; in review mode also overrides
                                 review_model)
@@ -297,6 +299,8 @@ main() {
   MODE="exec"
   CWD=""
   CWD_SET=0
+  ISOLATED_DIR=""
+  local isolated_arg=""
   MODEL=""
   MODEL_CLI_SET=0
   EFFORT=""
@@ -375,6 +379,10 @@ main() {
       --review-round) set_review_round "${2-}"; shift 2 ;;
       --reset-review-round) RESET_REVIEW=1; shift ;;
       --cwd) CWD="${2:?missing value for --cwd}"; CWD_SET=1; shift 2 ;;
+      --isolated-dir)
+        [[ -n "${2-}" ]] || role_error "missing value for --isolated-dir"
+        isolated_arg="$2"
+        shift 2 ;;
       --model) MODEL="${2:?missing value for --model}"; MODEL_CLI_SET=1; shift 2 ;;
       --effort) EFFORT="${2:?missing value for --effort}"; EFFORT_CLI_SET=1; shift 2 ;;
       --sandbox) SANDBOX="${2:?missing value for --sandbox}"; SANDBOX_SET=1; shift 2 ;;
@@ -447,11 +455,23 @@ main() {
 
   STATE_DIR="$(resolve_state_root_dir)"
   if [[ -n "$ROLE_ACTION" || ( "$RESET_REVIEW" -eq 1 && "$MODE" != review && "$STAGE" != review ) ]]; then
+    [[ -z "$isolated_arg" ]] || role_error "--isolated-dir conflicts with role operations and standalone --reset-review-round"
     # Standalone reset exits here. Validate conflicting review flags before any management write.
     prepare_review
     role_command
     exit 0
   fi
+  if [[ -n "$isolated_arg" ]]; then
+    [[ "$MODE" == exec ]] || role_error "--isolated-dir is only supported in --mode exec"
+    [[ "$WORKTREE" -eq 0 ]] || role_error "--isolated-dir and --worktree are mutually exclusive"
+    check_role_path "$isolated_arg" --isolated-dir
+    ISOLATED_DIR="$(
+      resolve_existing_dir "$isolated_arg" || role_error "--isolated-dir directory does not exist: $isolated_arg"
+      # Check the physical symlink target before command substitution strips trailing newlines.
+      check_role_path "$PWD" --isolated-dir
+    )"
+  fi
+  EXEC_CWD="${ISOLATED_DIR:-$CWD}"
   resolve_run_role
   prepare_review
 
@@ -655,7 +675,7 @@ main() {
 
   case "$MODE" in
     exec)
-      CMD+=("${COMMON_OPTS[@]}" -s "$SANDBOX" -C "$CWD")
+      CMD+=("${COMMON_OPTS[@]}" -s "$SANDBOX" -C "$EXEC_CWD")
       [[ "$WORKTREE" -eq 1 ]] && CMD+=(--worktree)
       if [[ ${#ADD_DIRS[@]} -gt 0 ]]; then
         for d in "${ADD_DIRS[@]}"; do
@@ -706,7 +726,7 @@ main() {
   LOG_READY=1
   LAUNCHING=1
   (
-    CDPATH= cd -P -- "$CWD" && export CODEX_WORKER_ACTIVE=1 && exec "${CMD[@]}"
+    CDPATH= cd -P -- "$EXEC_CWD" && export CODEX_WORKER_ACTIVE=1 && exec "${CMD[@]}"
   ) <"$CHILD_STDIN" >"$LOG_FILE" 2>&1 &
   CHILD_PID=$!
   LAUNCHING=0

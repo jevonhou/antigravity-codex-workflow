@@ -131,10 +131,12 @@ write_state_file() {
   local now_ts
   now_ts="$(iso_utc_now)"
 
-  local state_cwd="${REPORT_CWD:-${CWD:-}}"
+  local project_path="" state_cwd="${REPORT_CWD:-$EXEC_CWD}"
+  if [[ -n "$ISOLATED_DIR" ]]; then project_path="$CWD"; fi
   # A running resume must never attribute the session to the caller's project.
-  if [[ "$MODE" == resume && "$CWD_SET" -eq 0 && "$REPORT_CWD" != /* ]]; then
-    state_cwd="$SESSION_CWD"
+  if [[ "$MODE" == resume && "$CWD_SET" -eq 0 ]]; then
+    project_path="$SESSION_PROJECT_PATH"
+    if [[ "$REPORT_CWD" != /* ]]; then state_cwd="${SESSION_EXEC_CWD:-$SESSION_CWD}"; fi
   fi
   local state_session="${EXTRACTED_SESSION:-$SESSION_ID}"
   local state_sandbox="$SANDBOX"
@@ -186,6 +188,7 @@ write_state_file() {
     printf '  "model": "%s",\n' "$(json_escape "$MODEL")"
     printf '  "effort": "%s",\n' "$(json_escape "$EFFORT")"
     printf '  "sandbox": "%s",\n' "$(json_escape "$state_sandbox")"
+    printf '  "projectPath": "%s",\n' "$(json_escape "$project_path")"
     printf '  "cwd": "%s",\n' "$(json_escape "$state_cwd")"
     printf '  "promptPreview": "%s",\n' "$(json_escape "$PROMPT_PREVIEW")"
     printf '  "wrapperPid": %s,\n' "$$"
@@ -213,7 +216,7 @@ extract_log_metadata() {
   EXTRACTED_SESSION=""
   EXTRACTED_TOKENS=""
   local extracted_workdir=""
-  REPORT_CWD="${CWD:-$(pwd -P)}"
+  REPORT_CWD="${EXEC_CWD:-${CWD:-$(pwd -P)}}"
 
   if [[ "$LOG_READY" -eq 1 && -f "$LOG_FILE" ]]; then
     EXTRACTED_SESSION="$(grep -m1 '^session id:' "$LOG_FILE" | sed 's/^session id:[[:space:]]*//' || true)"
@@ -262,6 +265,7 @@ emit_report() {
   printf 'role: %s (%s)\n' "$ROLE" "$ROLE_SOURCE"
   [[ -n "$PRESET_SOURCE" ]] && echo "preset: $PRESET_SOURCE"
   echo "cwd: $report_cwd"
+  [[ -n "$ISOLATED_DIR" ]] && echo "project_cwd: $CWD"
   [[ -n "$extracted_session" ]] && echo "session_id: $extracted_session"
   [[ -n "$tokens_used" ]] && echo "tokens_used: $tokens_used"
   [[ -n "$LOG_FILE" ]] && echo "log_file: $LOG_FILE"

@@ -12,7 +12,7 @@ Use Codex as an independent read-only second architectural brain **before** writ
 
 Decision order: (1) use **Track A** for major, risky, or hard-to-reverse changes; (2) **skip planning** for trivial or obviously reversible small changes; (3) default to **Track B** for remaining routine medium features.
 
-> Under `swapped` or `codex-lead` in [roles.md](./roles.md), Codex's independent proposal in Track A carries extra weight as the lead technical/design proposal, still verified against real source code by Antigravity before execution. Under **`solo`**, run the same Track A / Track B discipline using a fresh zero-context read-only subagent (`research`) instead of invoking Codex (see [roles.md §1a](./roles.md#1a-solo-execution-matrix-zero-codex-calls)).
+> Under `swapped` or `codex-lead` in [roles.md](./roles.md), Codex's independent proposal in Track A carries extra weight as the lead technical/design proposal, still verified against real source code by Antigravity before execution. Under **`solo`**, run the same Track A / Track B discipline using a fresh zero-context read-only subagent (`research`) instead of invoking Codex (see [roles.md §1a](./roles.md#1a-solo-execution-matrix-zero-codex-calls)). For open-ended UI, visual, cover, or creative showdowns, apply the same anti-anchoring discipline via **Core Rule 8** in [SKILL.md](../SKILL.md#core-rules) (and [imagegen.md](./imagegen.md) for raster image showdowns).
 
 ---
 
@@ -21,7 +21,7 @@ Decision order: (1) use **Track A** for major, risky, or hard-to-reverse changes
 1. Pass **ONLY**:
    - The **user's verbatim goal / requirements** and fixed constraints, plus
    - Relevant **repository paths / existing code facts**.
-2. **Do NOT include Antigravity's own draft plan, preferred option, steering hints, or artificial output constraints.** True blindness relies on giving Codex only the raw user requirement and codebase context so it surfaces genuine blind spots without anchoring.
+2. **Do NOT include Antigravity's own draft plan, preferred option, steering hints, or artificial output constraints.** True blindness relies on giving Codex only the raw user requirement and codebase context so it surfaces genuine blind spots without anchoring. When the user explicitly rejects an existing architecture or superseded design document for a fresh rethink, explicitly declare those discarded patterns/docs out of bounds in `CONTEXT POINTERS` — and if the superseded rule lives inside repository `AGENTS.md` (which Codex CLI auto-loads), explicitly state the user override for that section (or remove the stale rule only with explicit user approval, keeping planning itself strictly read-only) so Codex is not anchored by legacy assumptions (when evolving within an approved system, keep existing contracts intact).
 3. Run strictly read-only (`--mode exec --stage plan --sandbox read-only`) in the background while Antigravity drafts its own independent plan in parallel.
 
 ### Command & Prompt Template (Track A)

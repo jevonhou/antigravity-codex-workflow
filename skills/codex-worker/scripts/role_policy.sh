@@ -22,14 +22,31 @@ older_record() {
     [[ "$(stat -f %Fm "$1" 2>/dev/null)" < "$(stat -f %Fm "$2" 2>/dev/null)" ]]
 }
 
+session_record_path() {
+  local key="$1" data="$2" encoded="$3" decoded
+  if [[ "$encoded" == *\\* ]]; then
+    # The wrapper itself only escapes quotes and backslashes in physical paths.
+    if ! decoded="$(read_json_string "$key" 2>/dev/null <<< "$data")"; then
+      decoded="${encoded//\\\"/\"}"
+      decoded="${decoded//\\\\/\\}"
+    fi
+  else
+    decoded="$encoded"
+  fi
+  normalize_role_path "$decoded"
+}
+
 # Match whole fields in flat wrapper records. Older records can have a cwd
 # without a role, so select the newest usable value of each independently.
 restore_session_role() {
-  local LC_ALL=C file data newest="" cwd_file="" cwd_data="" encoded=""
+  local LC_ALL=C file data newest="" cwd_file="" cwd_data=""
+  SESSION_PROJECT_PATH=""
+  SESSION_EXEC_CWD=""
   local object_re='^[[:space:]]*\{.*\}[[:space:]]*$'
   local session_re='[{,][[:space:]]*"sessionId"[[:space:]]*:[[:space:]]*"([0-9a-fA-F-]+)"[[:space:]]*[,}]'
   local role_re='[{,][[:space:]]*"role"[[:space:]]*:[[:space:]]*"(standard|swapped|supervisor|codex-lead|solo)"[[:space:]]*[,}]'
   local cwd_re='[{,][[:space:]]*"cwd"[[:space:]]*:[[:space:]]*"(/([^"\\]|\\.)*)"[[:space:]]*[,}]'
+  local project_re="${cwd_re/cwd/projectPath}"
   [[ -d "$STATE_DIR" ]] || return 0
   for file in "$STATE_DIR"/*.json; do
     [[ -f "$file" && ! -L "$file" && -r "$file" ]] || continue
@@ -37,8 +54,8 @@ restore_session_role() {
     if IFS= read -r -d '' data < "$file"; then continue; fi
     [[ "$data" =~ $object_re ]] || continue
     [[ "$data" =~ $session_re && "${BASH_REMATCH[1]}" == "$SESSION_ID" ]] || continue
-    if [[ "$CWD_SET" -eq 0 ]] && ! older_record "$file" "$cwd_file" && [[ "$data" =~ $cwd_re ]]; then
-      encoded="${BASH_REMATCH[1]}"
+    if [[ "$CWD_SET" -eq 0 ]] && ! older_record "$file" "$cwd_file" &&
+       [[ "$data" =~ $project_re || "$data" =~ $cwd_re ]]; then
       cwd_file="$file"
       cwd_data="$data"
     fi
@@ -47,16 +64,14 @@ restore_session_role() {
       newest="$file"
     fi
   done
-  if [[ "$encoded" == *\\* ]]; then
-    # The wrapper itself only escapes quotes and backslashes in physical paths.
-    if ! SESSION_CWD="$(read_json_string cwd 2>/dev/null <<< "$cwd_data")"; then
-      SESSION_CWD="${encoded//\\\"/\"}"
-      SESSION_CWD="${SESSION_CWD//\\\\/\\}"
-    fi
-  else
-    SESSION_CWD="$encoded"
+  # Keep both paths from the same record. An empty projectPath clears any older override.
+  if [[ "$cwd_data" =~ $project_re ]]; then
+    SESSION_PROJECT_PATH="$(session_record_path projectPath "$cwd_data" "${BASH_REMATCH[1]}")"
   fi
-  if [[ -n "$SESSION_CWD" ]]; then SESSION_CWD="$(normalize_role_path "$SESSION_CWD")"; fi
+  if [[ "$cwd_data" =~ $cwd_re ]]; then
+    SESSION_EXEC_CWD="$(session_record_path cwd "$cwd_data" "${BASH_REMATCH[1]}")"
+  fi
+  SESSION_CWD="${SESSION_PROJECT_PATH:-$SESSION_EXEC_CWD}"
 }
 
 read_role_env() {

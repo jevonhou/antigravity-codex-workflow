@@ -20,6 +20,7 @@ jobs:
         run: |
           bash tests/run_codex.test.sh
           bash tests/run_codex_review.test.sh
+          bash tests/run_codex_isolated.test.sh
 
   test-macos-bash32:
     runs-on: macos-latest
@@ -30,6 +31,7 @@ jobs:
           /bin/bash --version
           /bin/bash tests/run_codex.test.sh
           /bin/bash tests/run_codex_review.test.sh
+          /bin/bash tests/run_codex_isolated.test.sh
 
   test-mcp-monitor:
     strategy:
@@ -43,4 +45,4 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - name: Run MCP Monitor tests (zero runtime deps)
-        run: node --test tests/mcp_monitor.test.mjs
+        run: node --test tests/mcp_monitor.test.mjs tests/mcp_monitor_isolated.test.mjs

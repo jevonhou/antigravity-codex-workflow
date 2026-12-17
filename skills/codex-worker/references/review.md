@@ -106,7 +106,7 @@ End with BOTH explicit verdict lines verbatim:
 Perform a strict ZERO-CODE-EDIT live visual & interaction design critique as a Principal Product & Visual Design Director at a world-class consumer software studio (do NOT create, modify, or delete any file inside the repository or user data; save any temporary screenshots ONLY under /tmp or $TMPDIR). Write in the user's conversation language in plain natural prose; do NOT flatter, do NOT invent nitpicks just to look busy, and do NOT preserve weak design merely because time was already spent building it.
 
 PROJECT & VISUAL ANCHOR:
-- Repository & design contract: <repo_path> (read project DESIGN.md / design system first; preserve the product's own visual identity)
+- Repository & design contract: <repo_path> (read active DESIGN.md / design system first to preserve the product's visual identity; if the user explicitly rejected the existing visual direction for a fresh rethink, state that explicitly and do NOT anchor to superseded design rules)
 - Scope under review: <1-sentence summary of UI changed and any intentionally untouched/parallel areas>
 - Live entry to inspect autonomously (preferred): <local URL / ego-browser / running app endpoint + key routes/states to explore>
 - Optional reference screenshots (starting hints only — do NOT limit yourself to them): <paths if any, or "None — inspect live">

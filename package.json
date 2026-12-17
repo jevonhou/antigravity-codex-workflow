@@ -9,8 +9,8 @@
   },
   "scripts": {
     "build:ui": "node mcp/ui/build.mjs",
-    "test:wrapper": "bash tests/run_codex.test.sh && bash tests/run_codex_review.test.sh",
-    "test:mcp": "node --test tests/mcp_monitor.test.mjs",
+    "test:wrapper": "bash tests/run_codex.test.sh && bash tests/run_codex_review.test.sh && bash tests/run_codex_isolated.test.sh",
+    "test:mcp": "node --test tests/mcp_monitor.test.mjs tests/mcp_monitor_isolated.test.mjs",
     "test": "npm run test:wrapper && npm run test:mcp"
   },
   "devDependencies": {

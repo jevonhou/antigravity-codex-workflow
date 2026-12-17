@@ -79,8 +79,8 @@
   *(不用提 Codex：自动切入 **总控全托管模式（Supervisor Mode）**——Antigravity 原则上不写业务代码，复杂项先走双盲定契约，Codex 后台跑里程碑 N 时同步只读摸底 N+1 形成零冲突流水线，每单交回逐一审 Diff、跑宿主实测与视觉实看验收，并按 `review.md` 两档节奏执行干净只读终审——核心/跨层里程碑签核后再写 N+1，最终绑定精确待提交/待推送快照放行。)*
 - **改完一大片怕有坑**：*“刚改完一大片代码，提交前帮我仔细查查有没有坑。”*
   *(按改动风险自动挑 L0–L3 强度、锁死只读审查，逐条对照源码验真，最多 2 轮熔断不套娃。)*
-- **页面缺配图**：*“首页还差几张配图，帮我一起画出来放上去。”*
-  *(先锁定统一的风格、比例与构图留白规范，通过 Codex `imagegen` 一次打包生成直落目标目录并实看验收；若你明确指定原生生图或账号未开通则平滑回退。)*
+- **页面缺配图 / 跨媒介独立比稿**：*“首页还差几张配图，按已定风格一起画出来”* 或 *“你和小柯各自出一版封面 / 首页方案，看看谁的好”*。
+  *(统一执行跨媒介防锚定原则：严格区分**已拍板执行**与**开放探索 / 独立双盲比稿**——方向已定则锁共享规范高效落地或批量出图；方向未定、推翻旧版或双边比稿则只传客观输入与硬约束、禁预设构图/风格/草图、推翻旧模板时隔离旧产物与废弃规范，并如实标注对比性质。)*
 
 <details>
 <summary>进阶用户：手动命令行安装（以下三选一）</summary>
@@ -175,7 +175,7 @@ mkdir -p "$(dirname "$TARGET")" && cp -R skills/codex-worker "$TARGET"
 | **03** | **一键切换协作角色（`roles.md`）** | 随时在 Codex Monitor 侧栏点 `⇄` 或运行 `run_codex.sh --swap-role` 切换 5 档分工：`standard`（AGY 前端 × Codex 后端）、`swapped`（Codex 前端设计 × AGY 后端）、`supervisor`（Codex 全栈 × AGY 总控验收）、`codex-lead`（AGY 全栈 × Codex 架构终审）及 `solo`（AGY 全栈 + 干净子代理双盲规划与终审，由 `run_codex.sh` 机械拦截零调 Codex）；状态独立存在 `roles.v1.tsv`（纯 Bash 3.2 与 Node 双端零依赖）。 | [`roles.md`](./skills/codex-worker/references/roles.md) |
 | **04** | **防过度防御 + 测试预算** | 约束 Codex 只在外层入口做参数校验，内部代码直来直去、不乱加无用抽象和水测试；交付必查 `git diff --stat`，臃肿就直接裁剪或续跑返修。 | [`backend.md`](./skills/codex-worker/references/backend.md) |
 | **05** | **L0–L3 审查 + 两档终审门禁** | 按 `review.md` §1 分级表定义执行 L0 豁免；多轮纯 UI/局部展示交互快改快回、收口前一次总审，其余非 L0 改动（含前端业务规则/领域状态、后端/契约/并发/脚本及独立单轮改动）当场必审；审查以静态源码精读+既有测试为主、R2 默认降档 `high` 且将 `HEAD` 既有历史边缘问题归为非阻塞 `P2`；所有非 L0 改动提请提交/推送前须由**新开只读会话**对精确待提交快照或待推送范围确认达 `0 P0/P1` 放行（硬上限 2 轮）。 | [`review.md`](./skills/codex-worker/references/review.md) |
-| **06** | **统一批量出图（`imagegen`）** | 需要批量配图时，先锁定统一的风格、比例与构图留白规范，通过 Codex `imagegen` 一次打包生成直落目标目录，看图验过再上页面。 | [`imagegen.md`](./skills/codex-worker/references/imagegen.md) |
+| **06** | **双模式出图 + 跨媒介防锚定** | 跨架构、UI 与生图统一执行 **Core Rule 8**：方向已拍板走 **Mode A（共享规范批量生产）**，开放探索/推翻旧版/双边比稿强制 **Mode B（双向严格双盲比稿）**——仅传客观输入、双侧独立并行产出、以 `--cwd <项目> --isolated-dir <临时目录>` 隔离旧模板且不丢项目角色/预设与 Monitor 分组，并如实披露对比性质。 | [`imagegen.md`](./skills/codex-worker/references/imagegen.md) |
 
 ---
 
@@ -187,8 +187,8 @@ mkdir -p "$(dirname "$TARGET")" && cp -R skills/codex-worker "$TARGET"
 
 | 场景 / 档位 | 推荐模型档 | `--effort` | 怎么用、什么时候要问你 |
 | :--- | :--- | :--- | :--- |
-| **轻量 / 定点小修 / 出图** | 主力档（如 `gpt-6.3-astra`） | `medium` | `<=3` 文件定点小修或明确清单返修、`resume` 裁剪臃肿测试、批量 `imagegen`、极小 R2 复核 |
-| **常规开发 / 中型审稿 / L1 / R2** | 主力档（如 `gpt-6.3-astra`） | `high` | 默认平衡主力档：常规中小前后端功能、中型功能规划审稿、L1 常规审查、R2 收敛复核 |
+| **轻量 / 定点小修 / 批量出图** | 主力档（如 `gpt-6.3-astra`） | `medium` | `<=3` 文件定点小修或明确清单返修、`resume` 裁剪臃肿测试、Mode A 批量 `imagegen`、极小 R2 复核 |
+| **常规开发 / 中型审稿 / 创意比稿 / L1 / R2** | 主力档（如 `gpt-6.3-astra`） | `high` | 默认平衡主力档：常规中小前后端功能、中型功能规划审稿、Mode B 视觉双盲比稿、L1 常规审查、R2 收敛复核 |
 | **双盲规划 / 复杂开发 / L2 首审** | 主力档（如 `gpt-6.3-astra`） | `xhigh` | 双盲架构规划与 1 轮互批、复杂架构/跨层并发/状态机/大模块开发、L2 跨模块 R1 首轮深审 |
 | **高风险规划 / 高风险 L2** | 主力档（如 `gpt-6.3-astra`） | `max` | 不可逆核心迁移/鉴权/同步规划、极端并发/算法、鉴权/资金/发版脚本高风险审查 |
 | **终审门禁 / L3 审查** | 主力档 + `ultra`，或独立旗舰档 + `max` | `ultra` / `max` | 关键发版终审或 L2 没挖出来的疑难 Bug——**必须先征得你同意（或已在 Monitor 预设里显式配好），绝不自动调用** |
@@ -245,8 +245,9 @@ skills/codex-worker/scripts/run_codex.sh \
   --cwd /path/to/repo \
   --prompt "Audit uncommitted changes for real reproducible bugs, contract drift, and race conditions."
 
-# 按 session_id 续跑（必须传 --session，并显式传入第一轮报告里输出的 `cwd:` 路径；
-# 若第一轮开了 --worktree，这里必须填那个 worktree 路径，绝不要填主仓库路径，避免新旧版 Codex 漂回主目录）
+# 按 session_id 续跑（必须传 --session；常规/worktree 任务显式传入第一轮报告输出的 `cwd:` 路径——
+# 若第一轮开了 --worktree，这里必须填那个 worktree 路径，绝不要填主仓库路径，避免新旧版 Codex 漂回主目录；
+# 若第一轮用了 --isolated-dir，续跑必须省略 --cwd，切勿把临时目录填回 --cwd，由脚本自动按 projectPath 恢复原项目与 solo 门禁）
 skills/codex-worker/scripts/run_codex.sh \
   --mode resume \
   --session "<session_id>" \
