@@ -24,7 +24,7 @@ Before invoking Codex:
 4. Choose the **sandbox mode** (`--sandbox`):
    - Default is `workspace-write` (or `$CODEX_WORKER_SANDBOX` when set for non-read-only `exec` stages).
    - Pass `--sandbox danger-full-access` (or omit `--sandbox` when `$CODEX_WORKER_SANDBOX=danger-full-access`) for write/run tasks that legitimately need host resources blocked by OS sandboxes — such as Blender/Metal/GPU rendering, browser/Playwright runners, local daemon/network access, package installs, or external tool caches.
-   - `--mode exec --stage plan|review` and `--mode review` mechanically default/lock to `read-only` and never elevate via `$CODEX_WORKER_SANDBOX`; `--mode resume` without `--sandbox` preserves the resumed session's sandbox (pass `--sandbox read-only` explicitly when resuming a read-only planning/review thread).
+   - `--mode exec --stage plan|review` and `--mode review` mechanically default/lock to `read-only` and never elevate via `$CODEX_WORKER_SANDBOX` (only an explicit `--sandbox` CLI flag overrides `--mode exec --stage review`, reserved exclusively for zero-code-edit live visual critique in [review.md §3c](./review.md#3c-visual-design-director-critique-explicit-only-zero-code-edits) Mode A); `--mode resume` without `--sandbox` preserves the resumed session's sandbox (pass `--sandbox read-only` explicitly when resuming a read-only planning/review thread).
 5. Set an explicit **test budget**:
    - `smoke-only`: prototype or small change — run existing checks + 1 happy-path smoke check.
    - `high-signal` (default for production features): core business rules, real boundary errors, and main integration path only.

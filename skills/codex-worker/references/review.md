@@ -16,7 +16,7 @@ Standard calls pass `--effort` explicitly (omitting `--effort` inherits CLI conf
 
 ## 2. Dispatch Rules
 
-1. **Strictly read-only & canonical formal sign-off path**:
+1. **Strictly read-only & canonical formal sign-off path** *(sole zero-code-edit exception: §3c Mode A live visual walkthrough below)*:
    - **Formal milestone / pre-commit sign-off MUST use `--mode exec --stage review --sandbox read-only`** with explicit scope, `--milestone <id>`, `--review-round <1|2>`, and the R1 or R2 template below (omit `--model`/`--effort` for fields already covered by Monitor presets). `run_codex.sh` tracks completed review rounds per `(project, milestone)`, mechanically rejects Round 3+ attempts, and parses both `SIGN-OFF:` and `ARCHITECTURE:` verdicts into run state.
    - Built-in `--mode review --review-flag <flag>` (`--uncommitted` / `--base <branch>` / `--commit <sha>`) forbids `--prompt` in Codex CLI, so it **cannot** carry the Structural Veto or R2 convergence criteria — reserve it for quick auxiliary diff scans only (still pass a natural-language `--label`).
 2. **State the tier in progress updates**: Tell the user which model and reasoning tier is running (e.g., `L2 read-only review: gpt-6.3-astra + xhigh`).
@@ -84,44 +84,46 @@ End with BOTH explicit verdict lines verbatim:
 `ARCHITECTURE: PASS` or `ARCHITECTURE: BLOCK (<K> structural violations)`
 ```
 
-### 3c. Visual Design Director Critique (Explicit-Only, Read-Only)
+### 3c. Visual Design Director Critique (Explicit-Only, Zero Code Edits)
 
-**Trigger policy (STRICT — NEVER auto-trigger)**: Run this track **ONLY** when the user explicitly asks for a Codex visual/design critique (e.g., *"让小柯审下视觉"*, *"让小柯看下图"*, *"找小柯挑挑视觉毛病"*, *"让小柯当设计总监看看"*, *"看看高级不高级"*, *"design critique"*). Never run it automatically after ordinary UI edits or big page updates where the user is already satisfied.
+**Trigger policy (STRICT — NEVER auto-trigger)**: Run this track **ONLY** when the user explicitly asks Codex / 小柯 to critique visuals or design (e.g., *"让小柯审下视觉"*, *"让小柯自己去看看页面"*, *"让小柯看下图"*, *"让小柯挑挑视觉毛病"*, *"让小柯当设计总监看看"*, *"ask Codex for a visual design critique"*). Never trigger on ordinary design questions directed at Antigravity, and never run automatically after routine UI edits.
 
-- **Separate track from code sign-off**: Dispatch a fresh read-only Codex session (`--mode exec --stage review --sandbox read-only --effort xhigh`, **omitting `--milestone`** so it never consumes the code review 2-round cap). Reuse existing fresh live screenshots (or capture 3–10 orthogonal states first) and pass their absolute file paths so Codex inspects actual pixels via `view_image` before reading CSS/TSX.
-- **Bounded to 1 round**: Present verified Must-Fix and High-Leverage Polish findings to the user (or execute 1 consolidated polish pass + re-verify screenshots when authorized) — never loop across repeated subjective taste rounds.
+- **Separate track & two inspection modes (Live Walkthrough first, Screenshot fallback)**:
+  - Dispatch a fresh Codex session via `--mode exec --stage review` (**omitting `--milestone`** so it never consumes the code review 2-round cap; omit `--model`/`--effort` for fields covered by Monitor `review` presets, otherwise pass `--effort xhigh`).
+  - **Mode A — Live Autonomous Walkthrough *(preferred whenever a local dev server, preview URL, or running app is available)***: Pass `--sandbox danger-full-access` **solely** so Codex can open the live URL / `ego-browser` / local preview itself, click through states, hover, scroll, toggle light/dark, open/collapse panels, and capture its own close-up screenshots (`view_image`) — breaking the author's screenshot-selection blind spot and catching real interaction/motion feel. The prompt MUST strictly forbid creating, modifying, or deleting any file inside the repository or user data (**write any temporary screenshots only to `/tmp` or `$TMPDIR`**), and Antigravity MUST compare `git status --short` before and after Codex finishes to confirm zero changes or untracked files.
+  - **Mode B — Screenshot Fallback *(static covers, posters, exported images, or offline builds with no live server)***: Keep `--sandbox read-only` and pass 3–10 fresh orthogonal screenshot paths for `view_image` inspection.
+- **Bounded to 1 round**: Present verified Must-Fix and High-Leverage Polish findings to the user (or execute 1 consolidated polish pass + live re-check when authorized) — never loop across repeated subjective taste rounds.
 
 ```text
-Perform a strict READ-ONLY live visual design critique as a Principal Product & Visual Design Director at a world-class consumer software studio (do NOT modify any files). Write in the user's conversation language in plain natural prose; do NOT flatter, do NOT invent nitpicks just to look busy, and do NOT preserve weak design merely because time was already spent building it.
+Perform a strict ZERO-CODE-EDIT live visual & interaction design critique as a Principal Product & Visual Design Director at a world-class consumer software studio (do NOT create, modify, or delete any file inside the repository or user data; save any temporary screenshots ONLY under /tmp or $TMPDIR). Write in the user's conversation language in plain natural prose; do NOT flatter, do NOT invent nitpicks just to look busy, and do NOT preserve weak design merely because time was already spent building it.
 
 PROJECT & VISUAL ANCHOR:
 - Repository & design contract: <repo_path> (read project DESIGN.md / design system first; preserve the product's own visual identity)
 - Scope under review: <1-sentence summary of UI changed and any intentionally untouched/parallel areas>
-- Live screenshots to inspect (absolute paths):
-  <list 3-10 orthogonal screenshots: light/dark, empty/loading/error, expanded/interactive states>
+- Live entry to inspect autonomously (preferred): <local URL / ego-browser / running app endpoint + key routes/states to explore>
+- Optional reference screenshots (starting hints only — do NOT limit yourself to them): <paths if any, or "None — inspect live">
 
-INSPECTION DISCIPLINE (EYES FIRST, SOURCE SECOND):
-Use `view_image` to inspect every screenshot above across two passes before checking styles:
-1. Pass 1 (First-time discerning user, 3-second gut check): Judge overall calm, restraint, focal clarity, and craft — spot any immediate "engineering/admin-panel/patched-together" feel.
-2. Pass 2 (Design Director deep dive across states + relevant CSS/TSX):
+INSPECTION DISCIPLINE (EXPERIENCE IT LIVE FIRST, SOURCE SECOND):
+1. Pass 1 (First-time discerning user — live 3-second gut check & real interaction): Open the live page yourself (or inspect every provided screenshot via `view_image` in offline mode). Navigate, hover, scroll, expand/collapse, toggle light/dark, and trigger empty/error states as a demanding first-time user. Judge overall calm, restraint, focal clarity, tactile feel, and any immediate "engineering/admin-panel/patched-together" impression.
+2. Pass 2 (Design Director deep dive across states + close-up captures + relevant CSS/TSX): Capture your own close-up views of suspicious regions (`view_image`) and check styles only after observing the rendered product:
    - Subtraction & restraint: Which borders, nested boxes, duplicate labels, heavy dividers, or visual noise should be removed or softened to immediately elevate craft?
    - Hierarchy, typography & breathing room: Check scale/weight/ink contrast, CJK/Latin rhythm, spacing balance, alignment rails, and dark-mode surface depth.
-   - Semantics & micro-details: Interactive affordance vs. static labels, icon optical weight, badges, banners, and failure/empty states.
-   - Unseen blind spots: If a layout or interaction idea itself caps visual quality, propose a cleaner rethink boldly.
+   - Interaction feel & micro-details: Hover/press/transition polish, scroll/resize behavior, interactive affordance vs. static labels, icon optical weight, badges, banners, and failure/empty states.
+   - Unseen blind spots: Explore corners the author may have overlooked; if a layout or interaction idea itself caps visual quality, propose a cleaner rethink boldly.
 
 AESTHETIC BAR:
 - Benchmark against world-class consumer software craft (Apple native, Linear, Things, editorial-grade desktop tools) WITHOUT copying other brands or flattening the product's established identity.
-- Never equate "premium" with extra shadows, gradients, glassmorphism, or decorative chrome; real polish comes from clear hierarchy, disciplined subtraction, and intentional details.
+- Never equate "premium" with extra shadows, gradients, glassmorphism, or decorative chrome; real polish comes from clear hierarchy, disciplined subtraction, tactile coherence, and intentional details.
 
 PORTFOLIO TEST (ANSWER BEFORE WRITING FINDINGS):
 1. If this interface represented the product to the world long-term, would I sign my name under it?
 2. Placed in a top design studio's portfolio, which 2–3 details immediately look immature?
 3. Would a brand-new user understand, trust, and quietly admire the craft within 3 seconds?
 
-OUTPUT FORMAT (3–6 highest-leverage observations only; each item MUST cite screenshot filename + region + why it looks cheap/immature + concrete elevation fix; no vague adjectives):
+OUTPUT FORMAT (3–6 highest-leverage observations only; each item MUST cite exact route/state/screenshot + region + why it looks cheap/immature + concrete elevation fix; no vague adjectives):
 1. Honest overall assessment & strongest visual assets worth keeping
-2. Must-Fix (immediately cheapens craft, breaks trust, or creates visual conflict)
-3. High-Leverage Polish (moves the screen from 85 to 95 via subtraction, hierarchy, or detail)
+2. Must-Fix (immediately cheapens craft, breaks trust, or feels janky/cluttered)
+3. High-Leverage Polish (moves the screen from 85 to 95 via subtraction, hierarchy, or interaction detail)
 4. Optional Rethink (only if an underlying layout/interaction concept limits the ceiling)
 End with ONE explicit non-blocking design verdict line verbatim:
 `DESIGN-CRITIQUE: READY` or `DESIGN-CRITIQUE: POLISH (<N> must-fix, <M> polish)` or `DESIGN-CRITIQUE: RETHINK`
