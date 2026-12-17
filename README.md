@@ -174,7 +174,7 @@ Open **Codex Monitor** anytime from Antigravity's left sidebar or right auxiliar
 | **02** | **Two-Track Planning (Blind + Draft Review)** | Uses strict **blind planning** (raw user goal + repo pointers only, zero draft or artificial constraints, max 1 critique round) for major/irreversible architecture, and lightweight **natural draft review** (Antigravity draft → open-ended read-only Codex review) for routine medium features. | [`plan.md`](./skills/codex-worker/references/plan.md) |
 | **03** | **One-Click Switchable Roles (`roles.md`)** | Switch roles anytime via Codex Monitor (`⇄`) or `run_codex.sh --swap-role` across 5 profiles: `standard` (AGY FE × Codex BE), `swapped` (Codex FE/UI × AGY BE), `supervisor` (Codex full-stack × AGY QA), `codex-lead` (AGY full-stack × Codex architect/review), and `solo` (AGY full-stack + fresh subagent planning/review with `run_codex.sh` mechanical zero-Codex guard) — stored in `roles.v1.tsv` (pure Bash 3.2 + Node). | [`roles.md`](./skills/codex-worker/references/roles.md) |
 | **04** | **Anti-Over-Defense & Test Budget** | Enforces single-boundary validation, zero speculative abstractions, and proportional high-signal tests (`smoke-only` vs `high-signal`), backed by mandatory `git diff --stat` checks and `resume` trim passes. | [`backend.md`](./skills/codex-worker/references/backend.md) |
-| **05** | **L0–L3 Review + Two-Speed Sign-Off** | Applies the `review.md` §1 L0 skip matrix, keeps multi-turn local UI/presentation polish fast with one consolidated closeout review while immediately gating all other non-L0 edits (frontend business/domain logic, backend/contracts/concurrency/scripts, standalone turns), grounds audits in static source reading + existing tests, scales effort to risk (`L1/R2 high`, `L2 R1 xhigh`, high-risk `L2 max`, approval-gated `L3`), keeps pre-existing `HEAD` edge cases as non-blocking `P2`, and binds a fresh read-only `0 P0/P1` sign-off to the exact commit snapshot or push range (hard-capped at 2 rounds). | [`review.md`](./skills/codex-worker/references/review.md) |
+| **05** | **L0–L3 Review + Two-Speed Sign-Off** | Applies the `review.md` §1 L0 skip matrix, keeps multi-turn local UI/presentation polish fast with one consolidated closeout review while immediately gating all other non-L0 edits, sends **unfiltered** second-brain Round 1 prompts (objective scope/goal only — zero steering checklists or off-limits bans), filters unrealistic edge cases via post-review adjudication rather than pre-censorship, scales effort to risk (`L1/R2 high`, `L2 R1 xhigh`, high-risk `L2 max`, approval-gated `L3`), and binds a fresh read-only `SIGN-OFF: PASS` + `ARCHITECTURE: PASS` sign-off to the exact commit snapshot or push range (mechanically capped at 2 rounds). | [`review.md`](./skills/codex-worker/references/review.md) |
 | **06** | **Two-Mode `imagegen` + Cross-Medium Anti-Anchoring** | Enforces **Core Rule 8** across architecture, UI, and raster assets: separates **Approved Execution** (Mode A batched `imagegen` with a locked shared brief) from **Blind Exploration / Showdowns** (Mode B two-way blind parallel execution, objective inputs only, `--cwd <project> --isolated-dir <tmp>` isolation preserving project roles/presets/Monitor grouping, and honest comparison labeling). | [`imagegen.md`](./skills/codex-worker/references/imagegen.md) |
 
 ---
@@ -183,7 +183,7 @@ Open **Codex Monitor** anytime from Antigravity's left sidebar or right auxiliar
 
 Standard skill calls pass `--effort` explicitly (when omitted, Codex inherits CLI config / model defaults). Default CLI examples omit `--model` to inherit `$CODEX_WORKER_MODEL` or `~/.codex/config.toml` — note that `run_codex.sh` does not block a separate high-cost Frontier model if your local config defaults to one, so set `CODEX_WORKER_MODEL` (or pass `--model <workhorse>`) when you want routine calls pinned to a Workhorse tier:
 
-> **Enforcement boundary**: `run_codex.sh` mechanically enforces argument/UUID validation, explicit `-s read-only` in `review` (plus a `read-only` default for `--mode exec --stage plan|review` even when `CODEX_WORKER_SANDBOX` is set, and never elevating `--mode resume` without explicit `--sandbox`), `review_model` override when `--model` is passed, output collision safety, nested re-entry blocking, and process-group cleanup on cancel. Model tier approval, review round caps, file ownership isolation, and diff/image verification are workflow rules enforced by the Antigravity coordinator.
+> **Enforcement boundary**: `run_codex.sh` mechanically enforces argument/UUID validation, explicit `-s read-only` in `review` (plus a `read-only` default for `--mode exec --stage plan|review` even when `CODEX_WORKER_SANDBOX` is set, and never elevating `--mode resume` without explicit `--sandbox`), `review_model` override when `--model` is passed, milestone-scoped 2-round review caps & `SIGN-OFF:`/`ARCHITECTURE:` verdict parsing, `solo` execution blocking, output collision safety, nested re-entry blocking, and process-group cleanup on cancel. Model tier approval, exact commit/push snapshot binding, `solo` subagent soft caps, file ownership isolation, and diff/image verification are workflow rules enforced by the Antigravity coordinator.
 
 | Tier | Recommended Model | `--effort` | Typical Use & Policy |
 | :--- | :--- | :--- | :--- |
@@ -236,14 +236,16 @@ skills/codex-worker/scripts/run_codex.sh \
   --cwd /path/to/repo \
   --review-flag --uncommitted
 
-# Custom-criteria read-only L2 audit (combine explicit scope + custom checklist; omit --effort if covered by presets)
+# Unfiltered Round 1 read-only L2 sign-off (objective scope + goal, milestone-tracked 2-round cap; omit --effort if preset)
 skills/codex-worker/scripts/run_codex.sh \
   --mode exec \
   --stage review \
   --sandbox read-only \
+  --milestone M1 \
+  --review-round 1 \
   --effort xhigh \
   --cwd /path/to/repo \
-  --prompt "Audit uncommitted changes for real reproducible bugs, contract drift, and race conditions."
+  --prompt "Perform an unfiltered READ-ONLY Round 1 independent review of uncommitted changes (see review.md Template 3a)."
 
 # Resume a previous session (--session is required; for normal/worktree runs pass the exact `cwd:` printed in Round 1.
 # If Round 1 used --worktree, pass that worktree path — never the main repo path — so older and newer Codex CLIs stay isolated.

@@ -17,51 +17,34 @@ Standard calls pass `--effort` explicitly (omitting `--effort` inherits CLI conf
 ## 2. Dispatch Rules
 
 1. **Strictly read-only & canonical formal sign-off path** *(sole zero-code-edit exception: §3c Mode A live visual walkthrough below)*:
-   - **Formal milestone / pre-commit sign-off MUST use `--mode exec --stage review --sandbox read-only`** with explicit scope, `--milestone <id>`, `--review-round <1|2>`, and the R1 or R2 template below (omit `--model`/`--effort` for fields already covered by Monitor presets). `run_codex.sh` tracks completed review rounds per `(project, milestone)`, mechanically rejects Round 3+ attempts, and parses both `SIGN-OFF:` and `ARCHITECTURE:` verdicts into run state.
-   - Built-in `--mode review --review-flag <flag>` (`--uncommitted` / `--base <branch>` / `--commit <sha>`) forbids `--prompt` in Codex CLI, so it **cannot** carry the Structural Veto or R2 convergence criteria — reserve it for quick auxiliary diff scans only (still pass a natural-language `--label`).
-2. **State the tier in progress updates**: Tell the user which model and reasoning tier is running (e.g., `L2 read-only review: gpt-6.3-astra + xhigh`).
-3. **Never let the reviewer edit files**: Findings come back as a structured report first; edits happen only after Antigravity verifies each item in real source code.
+   - **Formal milestone / pre-commit sign-off MUST use `--mode exec --stage review --sandbox read-only`** with explicit scope, `--milestone <id>`, `--review-round <1|2>`, and the open-ended R1 or R2 template below (omit `--model`/`--effort` for fields already covered by Monitor presets). `run_codex.sh` tracks completed review rounds per `(project, milestone)`, mechanically rejects Round 3+ attempts, and parses both `SIGN-OFF:` and `ARCHITECTURE:` verdicts into run state.
+   - Built-in `--mode review --review-flag <flag>` (`--uncommitted` / `--base <branch>` / `--commit <sha>`) forbids `--prompt` in Codex CLI, so it **cannot** carry custom review instructions or both machine-parsed verdict lines (`SIGN-OFF:` / `ARCHITECTURE:`) — reserve it for quick auxiliary diff scans only (still pass a natural-language `--label`).
+2. **Unfiltered second-brain input on Round 1 (zero steering or pre-censorship)**: For **Round 1** audits, pass ONLY the objective target scope, factual goal context, and read-only boundary. Never inject author rationalizations, preferred conclusions, prescriptive "focus only on X" checklists, or "do not review Y" bans — let the reviewer inspect freely with an independent mind, and handle low-probability edge cases or subjective taste in **post-review adjudication (§4.1)** rather than blindfolding the reviewer upfront. *(By design, **Round 2 / Template 3b** narrows to verifying confirmed Round 1 fixes and catching regressions.)*
+3. **State the tier in progress updates**: Tell the user which model and reasoning tier is running (e.g., `L2 read-only review: gpt-6.3-astra + xhigh`).
+4. **Never let the reviewer edit files**: Findings come back as a structured report first; edits happen only after Antigravity verifies each item in real source code.
 
-## 3. Review Prompt Templates (Round 1 Full Audit vs. Round 2 Convergence)
+## 3. Review Prompt Templates (Round 1 Unfiltered Audit vs. Round 2 Convergence)
 
-Tailor focus areas to the diff, write `--label` and the prompt in the user's active conversation language, and **always use the dedicated Round 2 template on re-checks** so fresh sessions never restart a full deep-dive.
+Write `--label` and the prompt in the user's active conversation language, keep Round 1 completely open-ended and free of coordinator bias, and **always use the dedicated Round 2 template on re-checks** so fresh sessions converge cleanly.
 
-### 3a. Round 1 Template (Full Functional + Structural Audit)
+### 3a. Round 1 Template (Unfiltered Independent Audit)
 
 ```text
-Perform a strict READ-ONLY Round 1 audit of the current changes (do NOT modify any files).
+Perform a strict READ-ONLY Round 1 independent review of the target changes (do NOT modify any files).
 
-FOCUS AREAS (FUNCTIONAL & CONTRACT):
-- Real, reproducible functional bugs, logic flaws, and unhandled failure paths
-- Cross-layer contract drift (frontend/backend/API/IPC/schema compatibility)
-- Async/state race conditions, stale closures, leaked credentials or resources
-- Security, auth/permission boundaries, persistence/migrations, and build/release scripts
-- Regressions or unintended side effects introduced by recent edits
+REVIEW TARGET & OBJECTIVE CONTEXT:
+- Scope: <uncommitted changes / staged snapshot / commit range>
+- Objective goal: <1–2 factual sentences on what this change aims to achieve — no author rationalizations, steering hints, or preferred conclusions>
 
-STRUCTURAL HEALTH VETO (R1 ONLY — SEPARATE `ARCHITECTURE: BLOCK` VERDICT, CONCRETE CODE EVIDENCE REQUIRED):
-Flag a structural veto ONLY for issues introduced or materially worsened by the reviewed change (never demand whole-file rewrites for a small localized fix in a legacy oversized file, and never block on vague "could be cleaner" advice):
-1. Newly introduced or expanded circular dependencies (cite exact import cycle edges)
-2. Write side effects mixed into a read-only projection, OR duplicate domain state/rule derivation across layers (cite both exact locations/symbols)
-3. Newly runaway oversized source/style files (>800 lines hard cap, or exceeding an explicit agreed boundary contract), continued structural bloat on an already oversized file, or line-golfing/compression used to dodge size limits (cite file path & line delta; files in the 500–800 line band trigger a cohesion check — allow cohesive single-responsibility modules without forcing `part1`/`part2` fragmentation, and block only when mixed responsibilities or duplicate derivation are evidenced)
-4. Superseded parallel legacy branches/dead shells left behind alongside the replacement path (cite both paths)
+INDEPENDENT JUDGMENT (UNFILTERED SECOND BRAIN):
+- Audit the real codebase and changes with your own independent judgment as a principal engineer and architect. No fixed checklist is imposed and no topic is placed off-limits: report whatever genuinely matters — functional, logic, concurrency, security, or contract bugs; structural or architectural rot (e.g., circular dependencies, broken layer boundaries, runaway file bloat, leftover superseded branches); UX/error leaks; or hollow tests.
+- Ground every finding in careful static source reading plus existing targeted tests/checks (do NOT build large ad-hoc test harnesses or mock frameworks inside the read-only sandbox).
+- Separate your findings clearly into three buckets (include file path + line/symbol, root cause, concrete trigger or structural evidence, and minimal remedy for each):
+  - **Functional Blocker [P0/P1] (blocks `SIGN-OFF`)**: Real, reproducible defects introduced or directly triggered by this change that break correctness, data integrity, security, primary UX, or builds/tests.
+  - **Structural Blocker [ARCH-BLOCK] (blocks `ARCHITECTURE`)**: Concrete structural/architectural damage introduced or materially worsened by this change (never demand whole-file rewrites for a tiny localized edit in a legacy file).
+  - **Advisory [P2] (non-blocking)**: Worth noting without blocking — optional polish, pre-existing `HEAD` issues not worsened here, or low-probability theoretical corner cases.
 
-EXECUTION DISCIPLINE (FAST & HIGH-SIGNAL):
-- Ground your audit in careful static source reading plus existing targeted unit tests / typechecks.
-- Only run a minimal targeted verification command for genuinely ambiguous concurrency/auth edge cases — do NOT write large ad-hoc in-memory test harnesses or mock frameworks inside the read-only sandbox.
-
-NOISE SUPPRESSION (STRICT — NEVER SUPPRESS STRUCTURAL VETO ITEMS ABOVE):
-- Do NOT report style nitpicks, formatting preferences, or ungrounded "nice-to-have" refactors outside the 4 Structural Health Veto rules above.
-- Do NOT ask for redundant internal null-checks or defensive wrappers that violate single-boundary validation.
-
-OUTPUT FORMAT (keep functional blockers and structural vetoes on separate tracks; write findings and summaries in the user's conversation language in plain natural prose, keeping file paths, symbols, commands, and verdict lines verbatim):
-- **Functional Blocker [P0/P1] (blocks `SIGN-OFF`)**: Concrete, reproducible bugs **introduced or directly triggered by the reviewed change** on normal usage or realistic failure paths that cause wrong core/financial data, data loss/corruption, auth/permission bypass or secret leak, crash/broken primary flow, unintended high-cost external action, or build/test/release failure — MUST include exact trigger/reproduction path.
-- **Structural Veto [ARCH-BLOCK] (blocks `ARCHITECTURE`)**: Concrete violations of the 4 Structural Health Veto rules above, each citing exact file paths, symbols/cycle edges, and minimal structural remedy (split / delete superseded path / restore boundary).
-- **Advisory [P2] (non-blocking — never escalate to P1 or BLOCK)**: (a) edge-case hardening or theoretical issues requiring stacked unlikely preconditions (e.g., two unrefreshed panels concurrently editing different fields of the same scope in a local single-user tool, manually tampered local state files, sub-millisecond cross-process races), and (b) **pre-existing historical issues already present on `HEAD` / merge-base and not introduced or worsened by this change**.
-For each finding include:
-1. File path + line range / symbol
-2. Exact root cause and concrete trigger / structural evidence
-3. Minimal recommended fix
-End with BOTH explicit verdict lines verbatim:
+Write in the user's conversation language in plain natural prose, keeping file paths, symbols, commands, and both final verdict lines verbatim:
 `SIGN-OFF: PASS (0 P0, 0 P1)` or `SIGN-OFF: BLOCK (<N> P0, <M> P1)`
 `ARCHITECTURE: PASS` or `ARCHITECTURE: BLOCK (<K> structural violations)`
 ```
@@ -71,15 +54,14 @@ End with BOTH explicit verdict lines verbatim:
 ```text
 ROUND 2 OF 2 (FINAL CONVERGENCE RE-CHECK — STRICT READ-ONLY, DO NOT MODIFY FILES).
 
-PREVIOUS ROUND 1 BLOCKERS TO VERIFY:
+CONFIRMED ROUND 1 ITEMS TO VERIFY (plus any disputed R1 blocker explicitly submitted with objective source counter-evidence; never run an empty-list R2 just to force PASS):
 <paste verified R1 functional P0/P1 and structural ARCH-BLOCK list>
 
-SCOPE (STRICT):
-1. Verify each listed Round 1 functional blocker and structural veto is cleanly closed in the current snapshot.
-2. Catch ONLY newly introduced regressions, undeniable P0 failures (crash, data loss, security, build/test failure), or newly introduced structural violations (new cycle edge, newly oversized/compressed file) caused by the Round 1 fix.
-3. Do NOT mine untouched code, do NOT introduce new speculative P1s or fresh architectural debates, and NEVER escalate pre-existing issues on merge-base into BLOCK.
+SCOPE:
+1. Verify each listed Round 1 blocker is cleanly resolved in the current snapshot.
+2. Flag any real regression, undeniable P0 failure, or new structural damage introduced by the Round 1 fix — without re-opening unrelated untouched code or escalating pre-existing merge-base issues into BLOCK.
 
-End with BOTH explicit verdict lines verbatim:
+Write in the user's conversation language in plain natural prose, ending with BOTH verdict lines verbatim:
 `SIGN-OFF: PASS (0 P0, 0 P1)` or `SIGN-OFF: BLOCK (<N> P0, <M> P1)`
 `ARCHITECTURE: PASS` or `ARCHITECTURE: BLOCK (<K> structural violations)`
 ```
@@ -139,12 +121,12 @@ End with ONE explicit non-blocking design verdict line verbatim:
 
 ## 4. Post-Review Closed Loop (Mandatory)
 
-1. **Verify every finding first (Antigravity)**:
-   Read the actual source code for each reported item and classify it into:
+1. **Verify every finding & adjudicate independently (Antigravity)**:
+   Because Round 1 intentionally avoids pre-censoring the reviewer, Antigravity owns post-review judgment — read the actual source code and weigh real-world impact for each reported item, then classify it transparently into:
    - **Confirmed Real Bug** — reproducible in source/runtime; fix if edits are authorized (if the user requested a read-only review only, present the verified findings and wait for approval before modifying files).
-   - **Confirmed Structural Veto** — verified circular edge, projection/layer boundary violation, newly oversized/compressed file, or leftover superseded branch; resolve via structural split or Delete-First replacement (see `craft-architecture`) rather than layering another patch onto an oversized file.
+   - **Confirmed Structural Blocker** — verified circular dependency, broken layer boundary, runaway file bloat, or leftover superseded branch; resolve via structural split or Delete-First replacement (see `craft-architecture`) rather than layering another patch onto an oversized file.
    - **External / Environment Dependency** — e.g., missing signing cert or external service; report clearly, do not fake a fix.
-   - **False Positive / Over-Defensive** — discard and note briefly if helpful.
+   - **Declined / Low-Probability Edge Case or Over-Defensive** — unrealistic stacked preconditions, redundant internal guards, or subjective taste; explicitly decline with source evidence and rationale instead of blindly layering patches to appease the reviewer. **Mandatory transparency**: whenever Antigravity declines any Round 1 `BLOCK` item (`SIGN-OFF` or `ARCHITECTURE`), Antigravity MUST disclose that declined blocker and its source evidence to the user in the final report and before proposing commit/push — never silently wash a `BLOCK` into a clean-looking `PASS`.
 2. **Fix with clear ownership & zero file overlap when edits are authorized (per [roles.md](./roles.md))**:
    - Under **`standard`**, prefer delegating **backend, script, parser, state-machine, and logic-level review fixes** to Codex (via a scoped fix turn or `--mode resume` on the implementation session) while Antigravity owns frontend visual/CSS/copy fixes (or trivial 1–5 line typos) with strictly disjoint file lists if editing concurrently.
    - Under **`swapped`**, delegate substantial **frontend/UI/visual review fixes** to Codex (`--stage frontend`), while Antigravity owns backend/logic fixes and verifies rendered UI on the host. **Small-fix exemption (aligned with `standard`)**: for explicit, well-scoped review fixes (e.g., `<=30` lines of straightforward state/logic cleanup or a single clear condition fix), Antigravity may close them directly without paying a full Codex round-trip; if delegating targeted small fixes (`<=3` files or an explicit checklist) to Codex, prefer a **fresh short-prompt `--mode exec --stage frontend --cwd "<cwd_from_round_1>" --effort medium`** (preserving any Round 1 `--worktree` path) instead of resuming a bloated `>150k`-token implementation thread.
@@ -163,6 +145,8 @@ End with ONE explicit non-blocking design verdict line verbatim:
    - **Immediate gate (all other non-L0 edits)**: Any non-L0 change outside the deferred iterative UI/presentation bucket above — including frontend business rules/calculations/domain state transitions, backend/API, data writes/persistence, concurrency/revision/lock consistency, auth/permissions, cross-layer contracts, build/release/migration scripts, and standalone single-turn non-L0 edits (even when fixed incidentally inside a UI polish thread) — requires a fresh read-only Codex sign-off **immediately** after local verification before reporting ready or stacking further dependent edits.
    - **Pre-commit / pre-push snapshot binding (mandatory for all non-L0 edits)**: Before proposing `git commit` or `git push` for any non-L0 change (including deferred local frontend batches or already-committed local commits awaiting push), confirm a **fresh read-only Codex sign-off (`SIGN-OFF: PASS` AND `ARCHITECTURE: PASS`)** bound to the **exact target snapshot** — i.e., the staged/to-be-committed diff verified free of unstaged drift for `git commit`, or the exact commit range (`<upstream>..HEAD`) for `git push` (never self-review inside the same implementation `session_id`; if staged files, working tree targets, or local commits change after `PASS`, re-sign before proposing commit/push).
    - **Two-round convergence protocol (mechanically enforced via `--milestone` + `--review-round`)**:
-     - **Round 1 (Full Audit)**: Pass `--milestone <id> --review-round 1` with Template 3a. Audit the full bound target for both functional blockers (`SIGN-OFF`) and concrete structural vetoes (`ARCHITECTURE`).
-     - **Round 2 (Convergence Re-Check)**: Always run in a **fresh read-only session** with `--milestone <id> --review-round 2` and Template 3b, downgraded to **`--effort high`** by default (`--effort medium` for tiny 1–2 file fixes). Focus strictly on closing Round 1 blockers/vetoes and catching newly introduced regressions.
+     - **Round 1 (Unfiltered Audit)**: Pass `--milestone <id> --review-round 1` with Template 3a (objective scope + goal only, zero steering or off-limits bans) so the reviewer surfaces any genuine functional (`SIGN-OFF`) or structural (`ARCHITECTURE`) issue freely.
+     - **Declined-blocker exit & Round 2 (Convergence Re-Check)**:
+       - If **every** Round 1 `BLOCK` item is declined under §4.1 (zero code changes made), **do NOT run an empty-list Round 2 to manufacture `PASS`** — stop immediately and present Round 1's report alongside your verified source counter-evidence so the user can adjudicate or waive (only invoke Round 2 if a genuine technical dispute warrants a second check with objective counter-evidence, and still disclose it to the user).
+       - If Round 1 fixes are made, always run **Round 2** in a **fresh read-only session** with `--milestone <id> --review-round 2` and Template 3b, downgraded to **`--effort high`** by default (`--effort medium` for tiny 1–2 file fixes), focusing strictly on verifying confirmed Round 1 fixes and catching newly introduced regressions. If any Round 1 `BLOCK` item was declined alongside fixed items, still disclose every declined blocker and its rationale to the user even after Round 2 returns `PASS`.
    - **Hard cap: max 2 review rounds (mechanically blocked at Round 3).** `run_codex.sh` refuses to launch a 3rd review on the same `(project, milestone)` even if files changed — never evade the cap by renaming the milestone or layering more patches onto an oversized file. If Round 2 still leaves `SIGN-OFF: BLOCK` or `ARCHITECTURE: BLOCK`, stop immediately, verify real impact in source, and present the concrete decision to the user (Delete-First rewrite / split / explicit exemption / reclassify stacked corner case to `P2`).

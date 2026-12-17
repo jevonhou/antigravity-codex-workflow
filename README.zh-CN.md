@@ -174,7 +174,7 @@ mkdir -p "$(dirname "$TARGET")" && cp -R skills/codex-worker "$TARGET"
 | **02** | **两档只读规划（严格双盲 + 轻量审稿）** | 重大/不可逆架构走**严格双盲**（只传用户原始需求与代码路径、不传草稿也不加人为条框，分歧时至多互批 1 轮）；常规中型功能走**小安初稿 → Codex 自然只读审稿 → 核实定稿**，既省时间又不丢独立视角。 | [`plan.md`](./skills/codex-worker/references/plan.md) |
 | **03** | **一键切换协作角色（`roles.md`）** | 随时在 Codex Monitor 侧栏点 `⇄` 或运行 `run_codex.sh --swap-role` 切换 5 档分工：`standard`（AGY 前端 × Codex 后端）、`swapped`（Codex 前端设计 × AGY 后端）、`supervisor`（Codex 全栈 × AGY 总控验收）、`codex-lead`（AGY 全栈 × Codex 架构终审）及 `solo`（AGY 全栈 + 干净子代理双盲规划与终审，由 `run_codex.sh` 机械拦截零调 Codex）；状态独立存在 `roles.v1.tsv`（纯 Bash 3.2 与 Node 双端零依赖）。 | [`roles.md`](./skills/codex-worker/references/roles.md) |
 | **04** | **防过度防御 + 测试预算** | 约束 Codex 只在外层入口做参数校验，内部代码直来直去、不乱加无用抽象和水测试；交付必查 `git diff --stat`，臃肿就直接裁剪或续跑返修。 | [`backend.md`](./skills/codex-worker/references/backend.md) |
-| **05** | **L0–L3 审查 + 两档终审门禁** | 按 `review.md` §1 分级表定义执行 L0 豁免；多轮纯 UI/局部展示交互快改快回、收口前一次总审，其余非 L0 改动（含前端业务规则/领域状态、后端/契约/并发/脚本及独立单轮改动）当场必审；审查以静态源码精读+既有测试为主、R2 默认降档 `high` 且将 `HEAD` 既有历史边缘问题归为非阻塞 `P2`；所有非 L0 改动提请提交/推送前须由**新开只读会话**对精确待提交快照或待推送范围确认达 `0 P0/P1` 放行（硬上限 2 轮）。 | [`review.md`](./skills/codex-worker/references/review.md) |
+| **05** | **L0–L3 审查 + 两档终审门禁** | 按 `review.md` §1 分级表定义执行 L0 豁免；多轮纯 UI/局部展示交互快改快回、收口前一次总审，其余非 L0 改动当场必审；R1 审查**保持无倾向、不预设检查清单与禁言区**（释放真正第二大脑视角），由协调方对照源码与真实风险做后置裁决收敛；所有非 L0 改动提请提交/推送前须由**新开只读会话**对精确待提交快照或待推送范围确认达 `SIGN-OFF: PASS` 与 `ARCHITECTURE: PASS`（脚本机械锁 2 轮熔断）。 | [`review.md`](./skills/codex-worker/references/review.md) |
 | **06** | **双模式出图 + 跨媒介防锚定** | 跨架构、UI 与生图统一执行 **Core Rule 8**：方向已拍板走 **Mode A（共享规范批量生产）**，开放探索/推翻旧版/双边比稿强制 **Mode B（双向严格双盲比稿）**——仅传客观输入、双侧独立并行产出、以 `--cwd <项目> --isolated-dir <临时目录>` 隔离旧模板且不丢项目角色/预设与 Monitor 分组，并如实披露对比性质。 | [`imagegen.md`](./skills/codex-worker/references/imagegen.md) |
 
 ---
@@ -183,7 +183,7 @@ mkdir -p "$(dirname "$TARGET")" && cp -R skills/codex-worker "$TARGET"
 
 标准 Skill 调用都会显式传 `--effort`（省略时继承 Codex CLI 配置或模型默认值）。默认命令**不写死 `--model`**，直接沿用你的 `$CODEX_WORKER_MODEL` 或本地 `~/.codex/config.toml`——注意如果本地配置默认切成了独立高耗旗舰档（如旧架构下的 `gpt-6.2-astra`），省略 `--model` 时脚本不会自动拦截，日常派活前请先确认有效模型，或设置 `CODEX_WORKER_MODEL` / 显式传主力档 `--model`：
 
-> **强制边界说明**：参数与 UUID 校验、`review` 模式强制 `-s read-only`（且即使配置了 `CODEX_WORKER_SANDBOX`，`--mode exec --stage plan|review` 仍默认 `read-only`、`--mode resume` 未显式指定 `--sandbox` 时也不自动提权）、显式 `--model` 同步覆盖 `review_model`、输出路径碰撞保护、防嵌套重入和取消时进程组清理均由 `run_codex.sh` **机械强制执行**；模型档位审批、2 轮审查熔断、文件所有权隔离和 Diff/图片验收由 Antigravity 协调端按 Skill 规范执行。
+> **强制边界说明**：参数与 UUID 校验、`review` 模式强制 `-s read-only`（且即使配置了 `CODEX_WORKER_SANDBOX`，`--mode exec --stage plan|review` 仍默认 `read-only`、`--mode resume` 未显式指定 `--sandbox` 时也不自动提权）、显式 `--model` 同步覆盖 `review_model`、带 `--milestone` 的 2 轮审查熔断与 `SIGN-OFF:`/`ARCHITECTURE:` 判定解析、`solo` 执行阻断、输出路径碰撞保护、防嵌套重入和取消时进程组清理均由 `run_codex.sh` **机械强制执行**；模型档位审批、待提交/推送快照绑定、`solo` 子代理软上限、文件所有权隔离和 Diff/图片验收由 Antigravity 协调端按 Skill 规范执行。
 
 | 场景 / 档位 | 推荐模型档 | `--effort` | 怎么用、什么时候要问你 |
 | :--- | :--- | :--- | :--- |
@@ -236,14 +236,16 @@ skills/codex-worker/scripts/run_codex.sh \
   --cwd /path/to/repo \
   --review-flag --uncommitted
 
-# 带自定义检查清单的只读 L2 审计（同时指定范围与自定义要求时用 exec read-only；若预设已配档位可省 --effort）
+# 无过滤首轮只读 L2 正式签核（客观范围与目标 + 里程碑 2 轮熔断；若预设已配档位可省 --effort）
 skills/codex-worker/scripts/run_codex.sh \
   --mode exec \
   --stage review \
   --sandbox read-only \
+  --milestone M1 \
+  --review-round 1 \
   --effort xhigh \
   --cwd /path/to/repo \
-  --prompt "Audit uncommitted changes for real reproducible bugs, contract drift, and race conditions."
+  --prompt "Perform an unfiltered READ-ONLY Round 1 independent review of uncommitted changes (see review.md Template 3a)."
 
 # 按 session_id 续跑（必须传 --session；常规/worktree 任务显式传入第一轮报告输出的 `cwd:` 路径——
 # 若第一轮开了 --worktree，这里必须填那个 worktree 路径，绝不要填主仓库路径，避免新旧版 Codex 漂回主目录；
