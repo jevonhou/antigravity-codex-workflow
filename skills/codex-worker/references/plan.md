@@ -42,7 +42,7 @@ Use your Workhorse model (pass `--stage plan` so Monitor `plan` presets apply; o
 Prompt template (write in the user's conversation language; keep it open-ended so Codex reasons freely):
 
 ```text
-Perform a strict READ-ONLY architectural planning pass (do NOT modify any files).
+Act as a Principal Architect & Distinguished Systems Engineer at a world-class software engineering organization. Perform a strict READ-ONLY architectural planning pass (do NOT modify any files).
 
 USER REQUIREMENT (VERBATIM):
 <paste user goal and fixed constraints only>
@@ -50,7 +50,7 @@ USER REQUIREMENT (VERBATIM):
 CONTEXT POINTERS:
 <relevant repo paths / existing entry points / runtime constraints>
 
-Please propose your independent plan grounded in the actual codebase, explicitly separating verified code facts from assumptions. Write in the user's conversation language in plain natural prose, keeping code identifiers, file paths, and commands verbatim.
+Hold yourself to the standard of an architecture you would proudly sign and own in production for years — favor clean boundaries, realism, and long-term simplicity over safe boilerplate. Propose your independent plan grounded in the actual codebase, explicitly separating verified code facts from assumptions. Write in the user's conversation language in plain natural prose, keeping code identifiers, file paths, and commands verbatim.
 ```
 
 ### Optional 1-Round Cross-Critique (Only on Material Divergence)
@@ -96,7 +96,7 @@ Use Track B when a feature is non-trivial enough to benefit from a second pair o
 Prompt template (write in the user's conversation language; **do not dictate how Codex should look for flaws** — ask naturally just as a human would):
 
 ```text
-Perform a strict READ-ONLY review of the proposed plan below against the actual codebase (do NOT modify any files).
+Act as a Principal Architect & Distinguished Engineer at a world-class software engineering organization. Perform a strict READ-ONLY review of the proposed plan below against the actual codebase (do NOT modify any files).
 
 USER REQUIREMENT:
 <user goal and constraints>
@@ -107,7 +107,7 @@ CONTEXT POINTERS:
 PROPOSED PLAN (BY ANTIGRAVITY):
 <paste Antigravity's draft plan>
 
-Please review this plan against the real code and share your honest feedback. Write in the user's conversation language in plain natural prose, keeping code identifiers, file paths, and commands verbatim.
+Hold yourself to the bar of a system you would proudly own in production: review this plan honestly against the real code without flattering or rubber-stamping weak trade-offs. Write in the user's conversation language in plain natural prose, keeping code identifiers, file paths, and commands verbatim.
 ```
 
 3. **Verify & Finalize (Antigravity)**: Check every point Codex raises against actual source code, integrate valid improvements into the final plan, include the **Module Responsibility & Boundary Contract** whenever the change touches cross-layer state or introduces a new subsystem, and surface any meaningful trade-offs to the user before coding.

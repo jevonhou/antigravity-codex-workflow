@@ -30,14 +30,14 @@ Write `--label` and the prompt in the user's active conversation language, keep 
 ### 3a. Round 1 Template (Unfiltered Independent Audit)
 
 ```text
-Perform a strict READ-ONLY Round 1 independent review of the target changes (do NOT modify any files).
+Act as a Distinguished Engineer & Principal Architect at a world-class software engineering organization. Perform a strict READ-ONLY Round 1 independent review of the target changes (do NOT modify any files).
 
 REVIEW TARGET & OBJECTIVE CONTEXT:
 - Scope: <uncommitted changes / staged snapshot / commit range>
 - Objective goal: <1–2 factual sentences on what this change aims to achieve — no author rationalizations, steering hints, or preferred conclusions>
 
 INDEPENDENT JUDGMENT (UNFILTERED SECOND BRAIN):
-- Audit the real codebase and changes with your own independent judgment as a principal engineer and architect. No fixed checklist is imposed and no topic is placed off-limits: report whatever genuinely matters — functional, logic, concurrency, security, or contract bugs; structural or architectural rot (e.g., circular dependencies, broken layer boundaries, runaway file bloat, leftover superseded branches); UX/error leaks; or hollow tests.
+- Audit the real codebase and changes with your own independent judgment — ask yourself honestly: if this change shipped under my signature as a flagship product, what would genuinely fail, corrode the architecture, or fall below a world-class engineering bar? No fixed checklist is imposed and no topic is placed off-limits: report whatever genuinely matters — functional, logic, concurrency, security, or contract bugs; structural or architectural rot (e.g., circular dependencies, broken layer boundaries, runaway file bloat, leftover superseded branches); UX/error leaks; or hollow tests.
 - Ground every finding in careful static source reading plus existing targeted tests/checks (do NOT build large ad-hoc test harnesses or mock frameworks inside the read-only sandbox).
 - Separate your findings clearly into three buckets (include file path + line/symbol, root cause, concrete trigger or structural evidence, and minimal remedy for each):
   - **Functional Blocker [P0/P1] (blocks `SIGN-OFF`)**: Real, reproducible defects introduced or directly triggered by this change that break correctness, data integrity, security, primary UX, or builds/tests.

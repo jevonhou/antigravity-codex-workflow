@@ -21,9 +21,9 @@ When the resolved profile is **`solo`** (via Codex Monitor, `roles.v1.tsv`, `COD
 | Workflow Stage | `solo` Owner |
 | :--- | :--- |
 | Architecture, orchestration, build/tests, live visual QA | Antigravity |
-| Track A (strict blind planning, max 1 critique) / Track B (draft plan review) | Fresh zero-context read-only subagent (`research`), strict input isolation (user goal + repo pointers only for Track A) |
+| Track A (strict blind planning, max 1 critique) / Track B (draft plan review) | Fresh zero-context read-only subagent (`research`), strict input isolation (user goal + repo pointers only for Track A) with the same world-class architect framing as [plan.md](./plan.md) |
 | Full-stack implementation & confirmed review fixes | Antigravity (optional parallel `self` subagents only for cleanly disjoint modules) |
-| Independent code & structural review (non-L0, `SIGN-OFF` + `ARCHITECTURE`) | Fresh zero-context read-only subagent (`research`); optional 2 parallel adversarial `research` subagents on complex R1; **host-enforced soft cap** (converge by R2–R3, stop and escalate to user if unresolved) |
+| Independent code & structural review (non-L0, `SIGN-OFF` + `ARCHITECTURE`) | Fresh zero-context read-only subagent (`research`) using the same unfiltered Round 1 world-class engineer/architect framing as [review.md §3a](./review.md#3a-round-1-template-unfiltered-independent-audit); optional 2 parallel broad-angle `research` subagents on complex R1 (no off-limits bans); **host-enforced soft cap** (converge by R2–R3, stop and escalate to user if unresolved) |
 | Explicit-only Visual Design Director critique ([review.md §3c](./review.md#3c-visual-design-director-critique-explicit-only-zero-code-edits)) | Fresh zero-context `self` subagent (strict zero code edits verified via `git status --short` + `git diff`) unless the user explicitly names Codex/Antigravity in that turn |
 | Raster image generation | Host native `image-generator` (never Codex `imagegen`; for open exploration, generate distinct host concepts or ask for a one-off `--role standard` override) |
 

@@ -37,7 +37,7 @@ cp /path/to/real-product-screenshot.png "$ISO_DIR/product.png"
   --isolated-dir "$ISO_DIR" \
   --effort high \
   --label "<short human-readable label in user's language>" \
-  --prompt "Perform an independent blind creative showdown. Write in the user's conversation language in plain natural prose. Do NOT read or reference any historical covers or superseded visual guidelines.
+  --prompt "Act as a World-Class Creative Director & Brand Visual Director at a premier international design studio. Perform an independent blind creative showdown. Write in the user's conversation language in plain natural prose. Do NOT read or reference any historical covers or superseded visual guidelines.
 
 USER GOAL & FEEDBACK (VERBATIM):
 <paste user goal and feedback verbatim>
@@ -50,8 +50,9 @@ HARD PLATFORM DISPLAY & CROP CONSTRAINTS:
 
 REQUIREMENTS:
 1. Choose the visual medium and creative direction completely independently (photography, graphic poster, illustration, collage, 3D, layout, light/dark palette, typography/no-text are all yours to decide).
-2. Output a concise aesthetic diagnosis and your chosen creative direction FIRST.
-3. Then invoke your image generation tool, save the result to ./showdown-codex.png, and print its absolute path and pixel dimensions."
+2. Reject generic stock clichés and safe mediocrity — hold yourself to the portfolio bar of a top international creative studio (ask yourself before rendering: if this artwork represented the brand long-term, would I proudly sign my name to it?).
+3. Output a concise aesthetic diagnosis and your chosen creative direction FIRST.
+4. Then invoke your image generation tool, save the result to ./showdown-codex.png, and print its absolute path and pixel dimensions."
 ```
 
 ---
