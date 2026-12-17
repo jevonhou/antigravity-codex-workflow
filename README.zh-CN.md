@@ -11,7 +11,7 @@
 </p>
 
 <p>
-  <sub>SEP-1865 原生侧栏 &nbsp;·&nbsp; 四档角色秒切 &nbsp;·&nbsp; 零运行时依赖 &nbsp;·&nbsp; 零全局注入 &nbsp;·&nbsp; MIT</sub>
+  <sub>SEP-1865 原生侧栏 &nbsp;·&nbsp; 五档角色秒切 &nbsp;·&nbsp; 零运行时依赖 &nbsp;·&nbsp; 零全局注入 &nbsp;·&nbsp; MIT</sub>
 </p>
 
 <br />
@@ -133,7 +133,7 @@ fi
 mkdir -p "$(dirname "$TARGET")" && cp -R skills/codex-worker "$TARGET"
 ```
 
-以插件安装后，随时可从 Antigravity 左侧主导航栏（全屏视图）或右侧辅助栏 `+` 菜单点开 **Codex Monitor**，实时查看按对话/项目分组的并发任务状态、**一键互换协作角色**（全局或分项目在 `standard ↔ swapped`、`supervisor ↔ codex-lead` 四档间秒切）、模型与推理档位、执行轨迹、改动文件与报告，支持中英切换、弹窗确认一键安全停止运行中任务，以及全局或按项目分环节（`plan` / `frontend` / `backend` / `review` / `trim` / `imagegen`）预设模型与档位（纯官方 SEP-1865 MCP App，零 CDP 注入、零客户端重启、不触碰任何 Google/Codex 账号凭据或系统钥匙串）。如不需要本地状态文件，设置 `CODEX_WORKER_STATE_DIR=off` 即可关闭。
+以插件安装后，随时可从 Antigravity 左侧主导航栏（全屏视图）或右侧辅助栏 `+` 菜单点开 **Codex Monitor**，实时查看按对话/项目分组的并发任务状态、**一键切换 5 档协作角色**（全局或分项目在 `standard ↔ swapped`、`supervisor ↔ codex-lead` 及零调 Codex 的 `solo → standard` 间秒切）、设置**仅手动触发的设计总监默认偏好**（自动非作者 / Codex / Antigravity / 干净子代理）、模型与推理档位、执行轨迹、改动文件与报告，支持中英切换、弹窗确认一键安全停止运行中任务，以及全局或按项目分环节（`plan` / `frontend` / `backend` / `review` / `trim` / `imagegen`）预设模型与档位（纯官方 SEP-1865 MCP App，零 CDP 注入、零客户端重启、不触碰任何 Google/Codex 账号凭据或系统钥匙串）。如不需要本地状态文件，设置 `CODEX_WORKER_STATE_DIR=off` 即可关闭。
 
 </details>
 
@@ -152,7 +152,7 @@ mkdir -p "$(dirname "$TARGET")" && cp -R skills/codex-worker "$TARGET"
 </p>
 
 - **按环节预设模型与档位**：独立配置架构规划、前端设计、后端开发、代码审查、返修裁剪、批量出图 6 大环节（支持全局默认与按项目覆盖），带分段档位滑块与单环节重置。
-- **一键切换协作角色（`⇄`）**：全局或按项目在 `standard ↔ swapped`、`supervisor ↔ codex-lead` 间秒切，底层以纯文本 `roles.v1.tsv` 双端同步。
+- **一键切换 5 档协作角色（`⇄`）与设计总监偏好**：全局或按项目在 `standard ↔ swapped`、`supervisor ↔ codex-lead` 与零调 Codex 的 `solo → standard` 间秒切（`roles.v1.tsv` 双端同步），并在角色弹窗内置仅手动触发的全局设计总监默认偏好（`ui-prefs.json`）。
 - **结构化任务详情与报告直出**：实时查看执行命令流、改动文件清单、支持 GFM 表格与本地文件直跳的 Markdown 报告（顶部一键复制），以及有界原始日志尾部。
 - **纯离线、零侵入**：单文件打包（约 `1.0 MiB`）、零外部 CDN、零运行时 `npm` 依赖、自动跟随宿主浅/深色与中英文，绝不触碰任何账号凭据或系统钥匙串。
 
@@ -172,7 +172,7 @@ mkdir -p "$(dirname "$TARGET")" && cp -R skills/codex-worker "$TARGET"
 | :-: | :--- | :--- | :--- |
 | **01** | **零噪音封装（`run_codex.sh`）** | 机械屏蔽 MCP/Hook 刷屏日志、只回传 `-o` 干净终稿、`resume` 严格校验 UUID、通过 `main "$@"` 一次性载入内存免疫长任务中途更新脚本截断、通过 `CODEX_WORKER_ACTIVE=1` 阻止嵌套套娃、支持 `--worktree` 隔离，并在取消时清理整个子进程组（`TERM` → 有界 `KILL`）后再输出工作树快照。 | [`run_codex.sh`](./skills/codex-worker/scripts/run_codex.sh) |
 | **02** | **两档只读规划（严格双盲 + 轻量审稿）** | 重大/不可逆架构走**严格双盲**（只传用户原始需求与代码路径、不传草稿也不加人为条框，分歧时至多互批 1 轮）；常规中型功能走**小安初稿 → Codex 自然只读审稿 → 核实定稿**，既省时间又不丢独立视角。 | [`plan.md`](./skills/codex-worker/references/plan.md) |
-| **03** | **一键切换协作角色（`roles.md`）** | 随时在 Codex Monitor 侧栏点 `⇄` 或运行 `run_codex.sh --swap-role` 切换四档对称分工：`standard`（AGY 前端 × Codex 后端）、`swapped`（Codex 前端设计 × AGY 后端）、`supervisor`（Codex 全栈 × AGY 总控验收）、`codex-lead`（AGY 全栈 × Codex 架构终审）；状态独立存在 `roles.v1.tsv`（纯 Bash 3.2 与 Node 双端零依赖）。 | [`roles.md`](./skills/codex-worker/references/roles.md) |
+| **03** | **一键切换协作角色（`roles.md`）** | 随时在 Codex Monitor 侧栏点 `⇄` 或运行 `run_codex.sh --swap-role` 切换 5 档分工：`standard`（AGY 前端 × Codex 后端）、`swapped`（Codex 前端设计 × AGY 后端）、`supervisor`（Codex 全栈 × AGY 总控验收）、`codex-lead`（AGY 全栈 × Codex 架构终审）及 `solo`（AGY 全栈 + 干净子代理双盲规划与终审，由 `run_codex.sh` 机械拦截零调 Codex）；状态独立存在 `roles.v1.tsv`（纯 Bash 3.2 与 Node 双端零依赖）。 | [`roles.md`](./skills/codex-worker/references/roles.md) |
 | **04** | **防过度防御 + 测试预算** | 约束 Codex 只在外层入口做参数校验，内部代码直来直去、不乱加无用抽象和水测试；交付必查 `git diff --stat`，臃肿就直接裁剪或续跑返修。 | [`backend.md`](./skills/codex-worker/references/backend.md) |
 | **05** | **L0–L3 审查 + 两档终审门禁** | 按 `review.md` §1 分级表定义执行 L0 豁免；多轮纯 UI/局部展示交互快改快回、收口前一次总审，其余非 L0 改动（含前端业务规则/领域状态、后端/契约/并发/脚本及独立单轮改动）当场必审；审查以静态源码精读+既有测试为主、R2 默认降档 `high` 且将 `HEAD` 既有历史边缘问题归为非阻塞 `P2`；所有非 L0 改动提请提交/推送前须由**新开只读会话**对精确待提交快照或待推送范围确认达 `0 P0/P1` 放行（硬上限 2 轮）。 | [`review.md`](./skills/codex-worker/references/review.md) |
 | **06** | **统一批量出图（`imagegen`）** | 需要批量配图时，先锁定统一的风格、比例与构图留白规范，通过 Codex `imagegen` 一次打包生成直落目标目录，看图验过再上页面。 | [`imagegen.md`](./skills/codex-worker/references/imagegen.md) |
@@ -288,7 +288,7 @@ antigravity-codex-workflow/
 │   ├── store.mjs                      # 本地运行态与进程存活检测
 │   ├── log-parser.mjs                 # 有界实时 Codex CLI 日志解析器
 │   ├── app.html                       # 单文件自包含监控面板（~1.0 MiB，< 10 MiB）
-│   └── ui/                            # 面板源码、3D WebP 资产与 esbuild 打包脚本
+│   └── ui/                            # 面板源码（`app.mjs`、`role-prefs.{mjs,css}`）、3D WebP 资产与打包脚本
 ├── skills/
 │   └── codex-worker/
 │       ├── SKILL.md
@@ -299,9 +299,14 @@ antigravity-codex-workflow/
 │       │   ├── review.md
 │       │   └── imagegen.md
 │       └── scripts/
-│           └── run_codex.sh
+│           ├── run_codex.sh
+│           ├── role_policy.sh
+│           ├── review_state.sh
+│           ├── run_state.sh
+│           └── worker_prefs.sh
 ├── tests/
 │   ├── run_codex.test.sh
+│   ├── run_codex_review.test.sh
 │   └── mcp_monitor.test.mjs
 ├── README.md
 ├── README.zh-CN.md

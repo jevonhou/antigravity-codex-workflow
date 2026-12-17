@@ -17,7 +17,9 @@ jobs:
         with:
           node-version: "20"
       - name: Run wrapper tests (Linux Bash)
-        run: bash tests/run_codex.test.sh
+        run: |
+          bash tests/run_codex.test.sh
+          bash tests/run_codex_review.test.sh
 
   test-macos-bash32:
     runs-on: macos-latest
@@ -27,6 +29,7 @@ jobs:
         run: |
           /bin/bash --version
           /bin/bash tests/run_codex.test.sh
+          /bin/bash tests/run_codex_review.test.sh
 
   test-mcp-monitor:
     strategy:

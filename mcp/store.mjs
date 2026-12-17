@@ -6,7 +6,10 @@ import { parseCodexLog, readBoundedFile, readReportFile } from './log-parser.mjs
 
 const RUN_ID_RE = /^[A-Za-z0-9._-]+$/;
 const DEFAULT_LIMIT = 40;
-const VALID_LOCALES = new Set(['en', 'zh']);
+export const UI_PREF_VALUES = {
+  locale: ['en', 'zh'],
+  designDirector: ['auto', 'codex', 'antigravity', 'subagent'],
+};
 export const PRESET_STAGES = ['plan', 'frontend', 'backend', 'review', 'trim', 'imagegen'];
 const VALID_EFFORTS = new Set(['', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
 const DEFAULT_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
@@ -56,22 +59,17 @@ export function readCodexModelCatalog(env = process.env) {
   }
 }
 
-function resolvePrefsFile(stateDir) {
-  if (!stateDir) return '';
-  return path.join(path.dirname(stateDir), 'ui-prefs.json');
-}
+const stateSibling = (stateDir, name) => stateDir ? path.join(path.dirname(stateDir), name) : '';
 
 export function resolvePresetsFile(stateDir, env = process.env) {
-  if (Object.prototype.hasOwnProperty.call(env, 'CODEX_WORKER_PRESETS_FILE')) {
-    const raw = String(env.CODEX_WORKER_PRESETS_FILE || '').trim();
-    if (!raw || /^(?:off|none|0)$/i.test(raw)) return '';
-    return path.resolve(raw);
-  }
-  if (!stateDir) return '';
-  return path.join(path.dirname(stateDir), 'presets.json');
+  if (!Object.hasOwn(env, 'CODEX_WORKER_PRESETS_FILE')) return stateSibling(stateDir, 'presets.json');
+  const raw = String(env.CODEX_WORKER_PRESETS_FILE || '').trim();
+  return disabledStorage(raw) ? '' : path.resolve(raw);
 }
 
-const ROLE_SWAPS = { standard: 'swapped', swapped: 'standard', supervisor: 'codex-lead', 'codex-lead': 'supervisor' };
+const ROLE_SWAPS = {
+  standard: 'swapped', swapped: 'standard', supervisor: 'codex-lead', 'codex-lead': 'supervisor', solo: 'standard',
+};
 export const ROLE_PROFILES = Object.keys(ROLE_SWAPS);
 
 function roleProfile(value) {
@@ -121,11 +119,10 @@ export function resolveRolesFile(stateDir, env = process.env) {
   if (!stateDir || (Object.hasOwn(env, 'CODEX_WORKER_STATE_DIR') &&
     disabledStorage(String(env.CODEX_WORKER_STATE_DIR ?? '').trim()))) return '';
   if (!Object.hasOwn(env, 'CODEX_WORKER_ROLES_FILE')) {
-    return path.join(path.dirname(checkedPath(stateDir)), 'roles.v1.tsv');
+    return stateSibling(checkedPath(stateDir), 'roles.v1.tsv');
   }
   const file = String(env.CODEX_WORKER_ROLES_FILE ?? '').trim();
-  if (disabledStorage(file)) return '';
-  return checkedPath(file);
+  return disabledStorage(file) ? '' : checkedPath(file);
 }
 
 function rolePath(value) {
@@ -235,6 +232,7 @@ function roleSummary(stateDir, presets, runs, env, cwd) {
     globalSwapTarget: swapRoleProfile(global),
     envOverride,
     projects: roles.projects,
+    targetPath: target,
     targetPersisted,
     effective: envOverride ? { profile: envOverride, source: 'env', projectPath: '' } : targetPersisted,
     knownProjects: Array.from(labels, ([key, label]) => {
@@ -537,9 +535,14 @@ function normalizePresetsPayload(payload) {
 function mutatePresets(stateDir, env, update) {
   const presetsFile = resolvePresetsFile(stateDir, env);
   if (!presetsFile) throw new Error('Presets file is disabled; cannot save presets');
-  fs.mkdirSync(path.dirname(presetsFile), { recursive: true, mode: 0o700 });
+  return updateJsonFile(presetsFile, 'presets', () => update(readRawPresetsFile(presetsFile)));
+}
 
-  const lock = `${presetsFile}.lock`;
+// Hold the lock across the read and patch so concurrent edits to different fields survive.
+function updateJsonFile(file, label, getNext) {
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+
+  const lock = `${file}.lock`;
   const candidate = fs.mkdtempSync(`${lock}.${process.pid}.`);
   const owner = path.basename(candidate);
   const staged = path.join(lock, owner);
@@ -561,7 +564,7 @@ function mutatePresets(stateDir, env, update) {
         }
         if (err.code !== 'ENOTEMPTY' && err.code !== 'EEXIST' && !windowsDirectoryConflict) throw err;
       }
-      if (Date.now() >= deadline) throw new Error(`Timed out waiting for presets lock: ${lock}`);
+      if (Date.now() >= deadline) throw new Error(`Timed out waiting for ${label} lock: ${lock}`);
       try {
         for (const name of fs.readdirSync(lock)) {
           const entry = path.join(lock, name);
@@ -574,9 +577,9 @@ function mutatePresets(stateDir, env, update) {
       try { fs.rmdirSync(lock); } catch {}
       Atomics.wait(retry, 0, 0, 10);
     }
-    const next = update(readRawPresetsFile(presetsFile));
+    const next = getNext();
     fs.writeFileSync(staged, `${JSON.stringify(next, null, 2)}\n`, { encoding: 'utf8', flag: 'r+' });
-    fs.renameSync(staged, presetsFile);
+    fs.renameSync(staged, file);
     return next;
   } finally {
     fs.rmSync(candidate, { recursive: true, force: true });
@@ -810,42 +813,39 @@ export function stopRun(stateDir, runId, { verifyProcess = verifyRunWrapperProce
   }
 }
 
-export function readUiPrefs(stateDir) {
-  const prefsFile = resolvePrefsFile(stateDir);
-  if (!prefsFile) return { locale: '' };
+export function readUiPrefs(stateDir, forUpdate = false) {
+  const prefsFile = stateSibling(stateDir, 'ui-prefs.json');
+  const prefs = { locale: '', designDirector: 'auto' };
+  if (!prefsFile) return prefs;
   try {
     const raw = JSON.parse(fs.readFileSync(prefsFile, 'utf8'));
-    const locale = typeof raw?.locale === 'string' && VALID_LOCALES.has(raw.locale) ? raw.locale : '';
-    return { locale };
-  } catch {
-    return { locale: '' };
+    for (const [key, values] of Object.entries(UI_PREF_VALUES)) {
+      if (values.includes(raw?.[key])) prefs[key] = raw[key];
+    }
+  } catch (err) {
+    if (forUpdate && err.code !== 'ENOENT' && !(err instanceof SyntaxError)) throw err;
   }
+  return prefs;
 }
 
-export function writeUiPrefs(stateDir, patch = {}) {
-  const prefsFile = resolvePrefsFile(stateDir);
-  if (!prefsFile) return { locale: '' };
-  const current = readUiPrefs(stateDir);
-  const next = { ...current };
-  if (typeof patch.locale === 'string') {
-    if (!VALID_LOCALES.has(patch.locale)) {
-      throw new Error(`Unsupported locale: ${patch.locale}`);
-    }
-    next.locale = patch.locale;
+export function writeUiPrefs(stateDir, patch) {
+  if (!isPlainObject(patch) || !Object.keys(patch).length) throw new Error('Provide locale or designDirector');
+  for (const [key, value] of Object.entries(patch)) {
+    if (!Object.hasOwn(UI_PREF_VALUES, key)) throw new Error('Unknown UI preference');
+    if (!UI_PREF_VALUES[key].includes(value)) throw new Error(`Unsupported ${key}: ${value}`);
   }
-  const dir = path.dirname(prefsFile);
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const tmp = path.join(dir, `.ui-prefs.${process.pid}.${Date.now()}.tmp`);
-  fs.writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
-  fs.renameSync(tmp, prefsFile);
-  return next;
+  const prefsFile = stateSibling(stateDir, 'ui-prefs.json');
+  if (!prefsFile) {
+    if (Object.hasOwn(patch, 'designDirector')) throw new Error('Cannot save designDirector: preference storage is disabled');
+    return readUiPrefs(stateDir);
+  }
+  return updateJsonFile(prefsFile, 'preferences', () => ({ ...readUiPrefs(stateDir, true), ...patch }));
 }
 
 export function resolveStateDir(env = process.env) {
   if (Object.prototype.hasOwnProperty.call(env, 'CODEX_WORKER_STATE_DIR')) {
     const raw = String(env.CODEX_WORKER_STATE_DIR || '').trim();
-    if (disabledStorage(raw)) return '';
-    return checkedPath(raw);
+    return disabledStorage(raw) ? '' : checkedPath(raw);
   }
   const xdgState = String(env.XDG_STATE_HOME || '').trim();
   if (xdgState) {

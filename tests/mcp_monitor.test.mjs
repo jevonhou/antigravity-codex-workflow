@@ -15,6 +15,8 @@ import {
   isWrapperInvocationCommand,
   listRuns,
   readRoles,
+  readUiPrefs,
+  writeUiPrefs,
   resolveStateDir,
   setRoleOnDisk,
   swapRoleOnDisk,
@@ -410,6 +412,127 @@ function roleFixture(t) {
   }, env).result;
   return { root, runs, env, call, set: (args) => call('codex_monitor_set_role', args) };
 }
+
+test('solo swaps to standard at the selected scope and clear restores inheritance', (t) => {
+  const { root, runs, env, set } = roleFixture(t);
+  const project = { scope: 'project', projectPath: root };
+  const schema = handleRequest({ id: 1, method: 'tools/list' }).result.tools
+    .find(tool => tool.name === 'codex_monitor_set_role').inputSchema;
+  assert.deepEqual(schema.properties.profile.enum, ['standard', 'swapped', 'supervisor', 'codex-lead', 'solo']);
+  assert.equal(set({ scope: 'global', profile: 'solo' }).structuredContent.role.globalSwapTarget, 'standard');
+  const swapped = set({ ...project, swap: true, expectedRevision: 1 }).structuredContent.role;
+  assert.deepEqual(swapped.effective, { profile: 'standard', source: 'project:' + root, projectPath: root });
+  assert.deepEqual(readRoles(runs, env), { version: 1, revision: 2, global: 'solo', projects: { [root]: 'standard' } });
+  const cleared = set({ ...project, clearProject: true, expectedRevision: 2 }).structuredContent.role;
+  assert.deepEqual(cleared.effective, { profile: 'solo', source: 'global', projectPath: '' });
+  assert.equal(set({ scope: 'global', swap: true }).structuredContent.role.global, 'standard');
+});
+
+test('role snapshot exposes canonical targetPath and UI role-prefs helper handles preview and error branches', async (t) => {
+  const { root, runs, env, call } = roleFixture(t);
+  const sub = path.join(root, 'nested', 'app');
+  fs.mkdirSync(sub, { recursive: true });
+  const link = path.join(root, 'app-link');
+  fs.symlinkSync(sub, link);
+  const realSub = fs.realpathSync.native(sub);
+  assert.equal(call('codex_monitor_set_role', { scope: 'project', projectPath: `${link}/../app/.`, profile: 'solo' }).structuredContent.role.targetPath, realSub);
+  const queried = call('codex_monitor_get_role', { cwd: `${link}/.` }).structuredContent;
+  assert.equal(queried.targetPath, realSub);
+  assert.equal(queried.targetPersisted.profile, 'solo');
+
+  const uiRole = await import('../mcp/ui/role-prefs.mjs');
+  const dict = {
+    roleGlobal: 'Global', roleTitle: 'Collaboration', presetsScope: 'Scope',
+    roleClearProject: 'Clear', roleNextTaskHint: 'Next', roleDisabledHint: 'Disabled',
+    roleErrorHint: (m) => `Err: ${m}`, roleEnvBadge: (n) => n, roleEnvMenuNote: (n) => n,
+    roleSwapTitle: (n) => `Swap ${n}`, roleStandardName: 'Standard', roleStandardAgy: 'FE',
+    roleStandardCodex: 'BE', roleStandardDesc: 'desc', roleSwappedName: 'Swapped',
+    roleSwappedAgy: 'BE', roleSwappedCodex: 'FE', roleSwappedDesc: 'desc',
+    roleSupervisorName: 'Supervisor', roleSupervisorAgy: 'QA', roleSupervisorCodex: 'Full',
+    roleSupervisorDesc: 'desc', roleCodexLeadName: 'Codex Lead', roleCodexLeadAgy: 'Full',
+    roleCodexLeadCodex: 'Arch', roleCodexLeadDesc: 'desc',
+    ...uiRole.ROLE_PREFS_STRINGS.en,
+  };
+  const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const previewCtx = uiRole.resolveScopeRole(
+    { status: 'ok', global: 'standard', projects: {}, knownProjects: [] },
+    realSub,
+    dict,
+    { path: realSub, profile: 'solo', source: `project:${realSub}` },
+  );
+  assert.equal(previewCtx.persistedProfile, 'solo');
+  assert.equal(previewCtx.swapTarget, 'standard');
+  const errCard = uiRole.buildRoleCardHtml({
+    ctx: { ...previewCtx, status: 'error', errorMessage: 'bad header' },
+    dict, roleScope: '__global__', roleSaving: false, icon: () => '<svg/>', escapeHtml: esc,
+  });
+  assert.equal(errCard.unavailable, true);
+  assert.match(errCard.html, /id="btn-role-menu"/);
+  const errSheet = uiRole.buildRolesSheetHtml({
+    ctx: { ...previewCtx, status: 'error', errorMessage: 'bad header' },
+    dict, designDirector: 'codex', directorSaving: false, storageAvailable: true, roleSaving: false, icon: () => '<svg/>', escapeHtml: esc,
+  });
+  assert.match(errSheet, /data-pick-director="codex"/);
+  assert.match(errSheet, /Solo blocks implicit Codex calls/);
+});
+
+test('UI preference defaults handle missing, legacy, malformed and invalid records independently', (t) => {
+  const { root, runs } = roleFixture(t);
+  const file = path.join(root, 'ui-prefs.json');
+  const defaults = { locale: '', designDirector: 'auto' };
+  assert.deepEqual(readUiPrefs(runs), defaults);
+  assert.deepEqual(readUiPrefs(''), defaults);
+  assert.deepEqual(writeUiPrefs('', { locale: 'zh' }), defaults);
+  for (const raw of ['{', 'null', '[]', '{"locale":"fr","designDirector":false}']) {
+    fs.writeFileSync(file, raw);
+    assert.deepEqual(readUiPrefs(runs), defaults);
+  }
+  for (const raw of ['{"locale":"zh"}', '{"locale":"zh","designDirector":"unknown"}']) {
+    fs.writeFileSync(file, raw);
+    assert.deepEqual(readUiPrefs(runs), { locale: 'zh', designDirector: 'auto' });
+  }
+  assert.deepEqual(writeUiPrefs(runs, { designDirector: 'codex' }), { locale: 'zh', designDirector: 'codex' });
+  assert.throws(() => writeUiPrefs(runs, { locale: 'en', designDirector: 1 }), /designDirector/);
+  assert.deepEqual(readUiPrefs(runs), { locale: 'zh', designDirector: 'codex' });
+});
+
+test('set_prefs validates the whole patch, persists both fields and reports storage failures', (t) => {
+  const { root, runs, env, call } = roleFixture(t);
+  const name = 'codex_monitor_set_prefs';
+  const save = patch => call(name, patch);
+  const file = path.join(root, 'ui-prefs.json');
+  const schema = handleRequest({ id: 1, method: 'tools/list' }).result.tools.find(tool => tool.name === name).inputSchema;
+  assert.equal(schema.minProperties, 1);
+  assert.equal(schema.additionalProperties, false);
+  assert.equal(schema.required, undefined);
+  assert.deepEqual(schema.properties.designDirector.enum, ['auto', 'codex', 'antigravity', 'subagent']);
+  for (const designDirector of schema.properties.designDirector.enum) {
+    assert.deepEqual(save({ designDirector }).structuredContent, { prefs: { locale: '', designDirector } });
+    assert.equal(readUiPrefs(runs).designDirector, designDirector);
+  }
+  assert.deepEqual(save({ locale: 'zh' }).structuredContent.prefs, { locale: 'zh', designDirector: 'subagent' });
+  const prefs = { locale: 'en', designDirector: 'antigravity' };
+  assert.deepEqual(save(prefs).structuredContent, { prefs });
+  assert.deepEqual(call('codex_monitor_list_runs').structuredContent.prefs, prefs);
+  const before = fs.readFileSync(file);
+  for (const patch of [{}, [], null, { unknown: true }, { locale: 'zh', other: 'x' },
+    { locale: null }, { designDirector: ['codex'] }, { locale: 'zh', designDirector: 'other' },
+    { locale: 'fr', designDirector: 'auto' }]) {
+    assert.equal(save(patch).isError, true, JSON.stringify(patch));
+    assert.deepEqual(fs.readFileSync(file), before);
+  }
+  env.CODEX_WORKER_STATE_DIR = 'off';
+  for (const patch of [prefs, { designDirector: 'auto' }]) {
+    const error = save(patch);
+    assert.equal(error.isError, true);
+    assert.match(error.content[0].text, /disabled/);
+  }
+  env.CODEX_WORKER_STATE_DIR = runs;
+  fs.unlinkSync(file);
+  fs.mkdirSync(file);
+  assert.equal(save(prefs).isError, true);
+  assert.deepEqual(fs.readdirSync(root), ['ui-prefs.json']);
+});
 
 test('role TSV supports symmetric swaps, nested projects, worktree fallback and clear', (t) => {
   const { root, runs, env, call, set } = roleFixture(t);

@@ -10,8 +10,24 @@
 | **`swapped`** | Backend/APIs, pure logic, orchestration, diff gatekeeping, browser/live visual QA | Architecture proposals (read-only), **frontend/UI/visual design & implementation** (`--stage frontend`), read-only review | `↔ standard` |
 | **`supervisor`** | Architecture/contracts, orchestration, diff auditing, host tests & live visual QA (zero production code by default) | **Full-stack implementation** (frontend + backend + tests, fresh session per milestone), two-track read-only planning, read-only review | `↔ codex-lead` |
 | **`codex-lead`** | **Full-stack implementation** (frontend + backend + tests), host tests & live visual QA | **Tech lead / architect proposals** (read-only planning & contract design) + independent read-only review | `↔ supervisor` |
+| **`solo`** | **Full-stack implementation**, host tests & live visual QA, plus fresh zero-context subagents for blind planning & dual-track review | **Standby (zero Codex calls)** — `run_codex.sh` mechanically refuses `exec`/`resume`/`review` unless overridden via `--role <non-solo>` or `CODEX_WORKER_ROLE=<non-solo>` | `→ standard` *(one-way exit)* |
 
-> **One-click swap symmetry**: Swapping pairs `standard ↔ swapped` and `supervisor ↔ codex-lead`. Swapping twice always returns to the original profile.
+> **Swap symmetry & Solo exit**: Swapping is symmetric across the 4 dual-core profiles (`standard ↔ swapped`, `supervisor ↔ codex-lead`, where swapping twice always returns to the original profile). From **`solo`**, swapping (`⇄` / `--swap-role`) performs a one-way exit back to **`standard`** (when a project inherits global `solo`, project-scoped swap writes `standard` for that project; clearing the project override returns it to inheriting global `solo`).
+
+### 1a. `solo` Execution Matrix (Zero Codex Calls)
+
+When the resolved profile is **`solo`** (via Codex Monitor, `roles.v1.tsv`, `CODEX_WORKER_ROLE=solo`, or explicit chat instruction), Antigravity MUST NOT call `run_codex.sh` to invoke `codex` (management commands `--get-role`, `--set-role`, `--swap-role`, `--clear-role`, `--get-design-director`, `--help`, and standalone `--reset-review-round` remain available), while keeping engineering gates unchanged:
+
+| Workflow Stage | `solo` Owner |
+| :--- | :--- |
+| Architecture, orchestration, build/tests, live visual QA | Antigravity |
+| Track A (strict blind planning, max 1 critique) / Track B (draft plan review) | Fresh zero-context read-only subagent (`research`), strict input isolation (user goal + repo pointers only for Track A) |
+| Full-stack implementation & confirmed review fixes | Antigravity (optional parallel `self` subagents only for cleanly disjoint modules) |
+| Independent code & structural review (non-L0, `SIGN-OFF` + `ARCHITECTURE`) | Fresh zero-context read-only subagent (`research`); optional 2 parallel adversarial `research` subagents on complex R1; **host-enforced soft cap** (converge by R2–R3, stop and escalate to user if unresolved) |
+| Explicit-only Visual Design Director critique ([review.md §3c](./review.md#3c-visual-design-director-critique-explicit-only-zero-code-edits)) | Fresh zero-context `self` subagent (strict zero code edits verified via `git status --short` + `git diff`) unless the user explicitly names Codex/Antigravity in that turn |
+| Raster image generation | Host native `image-generator` (never Codex `imagegen`) |
+
+> **Enforcement & honesty boundary**: `run_codex.sh` follows the single precedence order below (`--role` > `CODEX_WORKER_ROLE` > project `roles.v1.tsv` > global `roles.v1.tsv` > `standard`) and mechanically blocks `exec`, `resume` (including resuming older non-`solo` sessions or cleared-history sessions when project-scoped `solo` rules exist, unless `--role <non-solo>`, non-`solo` `CODEX_WORKER_ROLE`, or a verified non-`solo` `--cwd` is provided), and `review` whenever the active policy resolves to `solo`. Subagent review round caps (`R2–R3` soft convergence limit, distinct from the `run_codex.sh` 2-round hard cap) and snapshot discipline under `solo` are **host-enforced** (not tracked by `run_codex.sh`'s `reviews.v1.tsv` state machine). If a fresh read-only subagent is unavailable, report clearly that independent review was not executed — never silently fall back to Codex or author self-review.
 
 ## 2. Non-Negotiable Invariants (All Profiles)
 
@@ -25,7 +41,8 @@ Switching roles changes **who writes which layer**, never safety or verification
 
 ## 3. Discovery, Precedence & Mid-Run Freezing
 
-- **Storage**: Roles are stored independently from model presets in `~/.local/state/codex-worker/roles.v1.tsv` (override via `CODEX_WORKER_ROLES_FILE`; set `off`/`none`/`0` or disable state tracking to avoid touching disk). Plain tab-separated text works identically in Node (Codex Monitor) and pure Bash 3.2 (skill-only installs without Node/Python/jq).
+- **Storage & upgrade compatibility**: Roles are stored independently from model presets in `~/.local/state/codex-worker/roles.v1.tsv` (override via `CODEX_WORKER_ROLES_FILE`; set `off`/`none`/`0` or disable state tracking to avoid touching disk). Plain tab-separated text works identically in Node (Codex Monitor) and pure Bash 3.2 (skill-only installs without Node/Python/jq). Keeping `version\t1` lets upgraded readers load all existing 4-profile files seamlessly; because older readers reject unknown profiles, upgrade Codex Monitor and `codex-worker` together (and clear `solo` entries before downgrading).
+- **Default Design Director preference**: Stored globally in `~/.local/state/codex-worker/ui-prefs.json` (`designDirector`: `auto | codex | antigravity | subagent`, default `auto`), edited via Codex Monitor's Roles sheet and read via `run_codex.sh --get-design-director` only when the user explicitly requests a visual critique without naming a reviewer (never auto-triggers).
 - **Resolution precedence** (highest to lowest):
   1. Explicit user instruction in the current turn / explicit `--role <profile>` CLI override (applies to that run/turn only; never overwrites disk unless the user asks to persist)
   2. `CODEX_WORKER_ROLE` environment variable
@@ -43,16 +60,18 @@ Switching roles changes **who writes which layer**, never safety or verification
 ## 4. Wrapper CLI Role Commands (No `codex` Binary Required)
 
 ```bash
-# Check effective role for the current repository
+# Check effective role for the current repository (4-line contract unchanged)
 <skill_dir>/scripts/run_codex.sh --get-role --cwd /path/to/repo
 
-# One-click symmetric swap (global default, or scoped to one project)
+# Read the global default Design Director preference (explicit-only visual critiques)
+<skill_dir>/scripts/run_codex.sh --get-design-director
+
+# One-click symmetric swap (or one-way exit from solo -> standard)
 <skill_dir>/scripts/run_codex.sh --swap-role
 <skill_dir>/scripts/run_codex.sh --swap-role --scope project --cwd /path/to/repo
 
-# Set a specific profile explicitly
-<skill_dir>/scripts/run_codex.sh --set-role swapped
-<skill_dir>/scripts/run_codex.sh --set-role supervisor --scope project --cwd /path/to/repo
+# Set a specific profile explicitly (standard | swapped | supervisor | codex-lead | solo)
+<skill_dir>/scripts/run_codex.sh --set-role solo --scope project --cwd /path/to/repo
 
 # Clear a project override so it inherits the global role again
 <skill_dir>/scripts/run_codex.sh --clear-role --cwd /path/to/repo

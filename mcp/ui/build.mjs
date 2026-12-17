@@ -6,6 +6,7 @@ import esbuild from 'esbuild';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const templatePath = path.join(__dirname, 'index.html');
+const extraCssPath = path.join(__dirname, 'role-prefs.css');
 const entryPath = path.join(__dirname, 'app.mjs');
 const activeAssetPath = path.join(__dirname, 'assets', 'pulse-active.webp');
 const idleAssetPath = path.join(__dirname, 'assets', 'pulse-idle.webp');
@@ -77,11 +78,13 @@ const activeImgUri = readWebpDataUri(activeAssetPath);
 const idleImgUri = readWebpDataUri(idleAssetPath);
 
 let template = fs.readFileSync(templatePath, 'utf8');
+const extraCss = fs.readFileSync(extraCssPath, 'utf8').trim();
 const scriptPlaceholder = '<!-- INLINE_APP_SCRIPT -->';
+const extraCssPlaceholder = '/* INLINE_EXTRA_CSS */';
 const activePlaceholder = '__PULSE_ACTIVE_IMG__';
 const idlePlaceholder = '__PULSE_IDLE_IMG__';
 
-for (const token of [scriptPlaceholder, activePlaceholder, idlePlaceholder]) {
+for (const token of [scriptPlaceholder, extraCssPlaceholder, activePlaceholder, idlePlaceholder]) {
   if (!template.includes(token)) {
     throw new Error(`Missing ${token} in ${templatePath}`);
   }
@@ -91,6 +94,7 @@ for (const token of [scriptPlaceholder, activePlaceholder, idlePlaceholder]) {
 // Use replacer functions so `$&` / `$$` / `$'` sequences are never interpreted.
 const safeJs = jsCode.replace(/<\/script>/gi, '<\\/script>');
 let rendered = template
+  .replaceAll(extraCssPlaceholder, () => extraCss)
   .replaceAll(activePlaceholder, () => activeImgUri)
   .replaceAll(idlePlaceholder, () => idleImgUri)
   .replace(scriptPlaceholder, () => `<script>${safeJs}</script>`);
@@ -99,7 +103,7 @@ const html = noticeComment
   ? rendered.replace(/^<!doctype html>\r?\n/i, (m) => `${m}${noticeComment}`)
   : rendered;
 
-for (const token of [scriptPlaceholder, activePlaceholder, idlePlaceholder]) {
+for (const token of [scriptPlaceholder, extraCssPlaceholder, activePlaceholder, idlePlaceholder]) {
   if (html.includes(token)) {
     throw new Error(`Template placeholder ${token} leaked into built HTML`);
   }

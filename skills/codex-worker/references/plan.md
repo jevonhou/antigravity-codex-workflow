@@ -12,7 +12,7 @@ Use Codex as an independent read-only second architectural brain **before** writ
 
 Decision order: (1) use **Track A** for major, risky, or hard-to-reverse changes; (2) **skip planning** for trivial or obviously reversible small changes; (3) default to **Track B** for remaining routine medium features.
 
-> Under `swapped` or `codex-lead` in [roles.md](./roles.md), Codex's independent proposal in Track A carries extra weight as the lead technical/design proposal, still verified against real source code by Antigravity before execution.
+> Under `swapped` or `codex-lead` in [roles.md](./roles.md), Codex's independent proposal in Track A carries extra weight as the lead technical/design proposal, still verified against real source code by Antigravity before execution. Under **`solo`**, run the same Track A / Track B discipline using a fresh zero-context read-only subagent (`research`) instead of invoking Codex (see [roles.md §1a](./roles.md#1a-solo-execution-matrix-zero-codex-calls)).
 
 ---
 

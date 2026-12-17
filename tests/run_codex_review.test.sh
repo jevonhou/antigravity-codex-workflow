@@ -83,6 +83,10 @@ for disabled in off none 0; do
 done
 assert_review_rejected 2 "--review-round requires" --stage plan --review-round 1 --prompt Plan
 assert_review_rejected 2 "--review-round requires" --milestone M2 --reset-review-round --review-round 2
+# Solo must win before milestone setup, even over a requested reset or invalid next round.
+CODEX_WORKER_ROLE=solo assert_review_rejected 2 "--role standard" --mode review --milestone M:1.a-b_c --review-round 2
+assert_review_rejected 2 "solo" --stage review --milestone M:1.a-b_c --role solo --prompt Review
+assert_eq "$([[ -e "$REVIEW_STATE" ]] && echo created || echo absent)" absent "solo creates no review state or lock"
 assert_review_rejected 4 "complete Round 1" --mode review --milestone M:1.a-b_c --review-round 2
 assert_review_rejected 2 "must not overwrite" --prompt Exec --out "$REVIEWS"
 
@@ -98,6 +102,11 @@ R1_RECORD="$(cat "$REVIEWS")"
 assert_contains "$R1_RECORD" "$REVIEW_REPO"$'\tM:1.a-b_c\t1\t'"$REVIEW_HEAD:" "nested cwd uses Git root and HEAD"
 assert_review_rejected 4 "--review-round 2" --mode review --milestone M:1.a-b_c --review-round 1
 assert_eq "$(cat "$REVIEWS")" "$R1_RECORD" "duplicate R1 leaves progress intact"
+
+CODEX_WORKER_ROLE=solo assert_review_rejected 2 "solo" --mode review --milestone M:1.a-b_c --reset-review-round
+CODEX_WORKER_ROLE=solo assert_review_rejected 2 "solo" --stage review --milestone M:1.a-b_c --prompt Review
+assert_eq "$(cat "$REVIEWS")" "$R1_RECORD" "blocked reviews never reset or consume a round"
+assert_eq "$(find "$REVIEW_STATE" -name '*.lock*')" "" "no review lock remains after solo rejection"
 
 printf 'fix\n' >"$REVIEW_REPO/code"
 R2="$(MOCK_CODEX_REPORT=$'ARCHITECTURE: PASS\nSIGN-OFF: PASS (0 P0, 0 P1)\n`ARCHITECTURE: BLOCK (1 structural violation)`\n' \
@@ -154,6 +163,15 @@ assert_line "$(review_cli --mode review --milestone M:1.a-b_c)" "review_round: 1
 OTHER_REVIEW="$(MOCK_CODEX_REPORT='ARCHITECTURE: PASS' review_cli --mode review --milestone M2 --cwd "$WORK_REPO")"
 assert_line "$OTHER_REVIEW" "review_verdict: UNKNOWN" "architecture alone cannot sign off"
 assert_line "$(cat "$REVIEWS")" "$WORK_REPO"$'\tM2\t1\tnone\tUNKNOWN' "non-Git project gets independent progress"
+
+SOLO_REVIEW="$(CODEX_WORKER_ROLE=solo review_cli --mode review --role standard --milestone solo-test)"
+assert_line "$SOLO_REVIEW" "review_round: 1" "explicit review exception runs normally"
+: >"$REVIEW_ARGS"
+assert_line "$(CODEX_WORKER_ROLE=solo review_cli --reset-review-round --milestone solo-test)" \
+  "review_round: reset" "standalone reset is allowed in solo"
+assert_not_contains "$(cat "$REVIEWS")" "solo-test" "standalone reset removes the selected round"
+assert_eq "$(cat "$REVIEW_ARGS")" "" "solo reset never starts Codex"
+assert_eq "$(find "$REVIEW_STATE" -name '*.lock*')" "" "solo reset releases all locks"
 
 # Bare sign-off is sufficient only for an auxiliary review.
 AUX="$(REVIEW_STATE=off MOCK_CODEX_REPORT='SIGN-OFF: PASS' review_cli --mode review)"

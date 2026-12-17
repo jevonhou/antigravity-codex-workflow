@@ -679,7 +679,7 @@ assert_contains "$UNWRITABLE_OUT" "status: ok (exit 0)" "unwritable state dir do
 # 11b. An in-place plugin update during wait must not change the rest of this run.
 HOT_WRAPPER="$TMP_ROOT/run_codex.sh"
 HOT_STATE="$TMP_ROOT/hot-reload-runs"
-cp "$WRAPPER" "${WRAPPER%/*}/review_state.sh" "$TMP_ROOT/"
+cp "${WRAPPER%/*}/"*.sh "$TMP_ROOT/"
 {
   for _ in {1..70}; do echo '# hot reload padding shifts the script offsets'; done
   cat "$WRAPPER"
@@ -971,6 +971,103 @@ assert_line "$(resume_role aaaaaaaa-2222-3333-4444-555555555555 --cwd "$ROLE_REP
 assert_line "$(CODEX_WORKER_ROLE=swapped PATH="$FAKE_BIN:$PATH" MOCK_CODEX_ARGS_FILE="$TMP_ROOT/off.args" \
   CODEX_WORKER_STATE_DIR=' off ' /bin/bash "$WRAPPER" --mode resume --session "$ROLE_SESSION" --prompt Resume)" \
   "role: swapped (env)" "disabled state falls back to env"
+
+# 16. Solo is a live launch policy even when a resume has a frozen role.
+SOLO_DIR="$TMP_ROOT/solo"
+SOLO_ARGS="$SOLO_DIR/mock.args"
+SOLO_PROJECT="$SOLO_DIR/项目 \"A\""
+mkdir -p "$SOLO_PROJECT/src"
+solo_cli() {
+  PATH="$FAKE_BIN:$PATH" MOCK_CODEX_ARGS_FILE="$SOLO_ARGS" CODEX_WORKER_STATE_DIR="$SOLO_DIR/runs" \
+    /bin/bash "$WRAPPER" "$@"
+}
+assert_solo_blocked() {
+  local output rc=0
+  : > "$SOLO_ARGS"
+  output="$(solo_cli "$@" --prompt Solo 2>&1)" || rc=$?
+  assert_eq "$rc" 2 "$* blocked"
+  assert_contains "$output" "solo" "$* identifies solo mode"
+  assert_contains "$output" "--role standard" "$* explains single-run exception"
+  assert_eq "$(cat "$SOLO_ARGS")" "" "$* never launches Codex"
+}
+
+assert_solo_blocked --role solo
+CODEX_WORKER_ROLE=' solo ' assert_solo_blocked --cwd "$WORK_REPO"
+assert_line "$(solo_cli --set-role solo)" "profile: solo" "global solo"
+assert_eq "$(solo_cli --get-role)" $'profile: solo\nsource: global\nprojectPath: \nrevision: 1' "get-role remains four lines"
+assert_contains "$(solo_cli --help)" "--get-design-director" "help under solo"
+assert_solo_blocked --mode exec
+assert_line "$(solo_cli --swap-role --scope project --cwd "$SOLO_PROJECT")" "profile: standard" "swap inherited solo"
+assert_line "$(solo_cli --get-role --cwd "$SOLO_PROJECT/src")" "source: project:$SOLO_PROJECT" "swap writes project override"
+assert_line "$(solo_cli --clear-role --cwd "$SOLO_PROJECT")" "profile: solo" "clear inherits solo again"
+assert_line "$(solo_cli --swap-role)" "profile: standard" "global solo swap"
+solo_cli --set-role solo --scope project --cwd "$SOLO_PROJECT" >/dev/null
+assert_solo_blocked --cwd "$SOLO_PROJECT/src"
+cp "$SOLO_DIR/roles.v1.tsv" "$SOLO_DIR/before.tsv"
+assert_line "$(solo_cli --cwd "$SOLO_PROJECT/src" --role supervisor --prompt Once)" \
+  "role: supervisor (cli)" "one-shot project exception"
+SOLO_RESUME=(--mode resume --session "$ROLE_SESSION")
+assert_solo_blocked "${SOLO_RESUME[@]}"
+assert_solo_blocked "${SOLO_RESUME[@]}" --cwd "$SOLO_PROJECT"
+NO_CLI_RC=0
+NO_CLI_OUT="$(PATH="$ROLE_BIN" CODEX_WORKER_STATE_DIR="$SOLO_DIR/runs" \
+  /bin/bash "$WRAPPER" "${SOLO_RESUME[@]}" --prompt Resume 2>&1)" || NO_CLI_RC=$?
+assert_eq "$NO_CLI_RC" 2 "resume checks saved project before looking for Codex, without JSON tools"
+assert_contains "$NO_CLI_OUT" "--role standard" "escaped project path matches without JSON tools"
+assert_line "$(MOCK_CODEX_WORKDIR="$SOLO_PROJECT/src" solo_cli "${SOLO_RESUME[@]}" --role standard --prompt Once)" \
+  "role: standard (cli)" "explicit resume exception"
+assert_solo_blocked "${SOLO_RESUME[@]}"
+cmp "$SOLO_DIR/before.tsv" "$SOLO_DIR/roles.v1.tsv"
+CODEX_WORKER_ROLE=solo assert_solo_blocked "${SOLO_RESUME[@]}" --cwd "$WORK_REPO"
+assert_line "$(CODEX_WORKER_ROLE=solo solo_cli --role swapped --prompt Once)" "role: swapped (cli)" "explicit role beats env solo"
+assert_line "$(CODEX_WORKER_ROLE=standard solo_cli --cwd "$SOLO_PROJECT" --prompt Env)" "role: standard (env)" "env overrides disk solo"
+assert_solo_blocked "${SOLO_RESUME[@]}"
+assert_line "$(solo_cli "${SOLO_RESUME[@]}" --cwd "$WORK_REPO" --prompt Elsewhere)" "role: standard (session:$ROLE_SESSION)" "explicit cwd selects live policy"
+cmp "$SOLO_DIR/before.tsv" "$SOLO_DIR/roles.v1.tsv"
+
+LEGACY_SESSION=aaaaaaab-2222-3333-4444-555555555555
+printf '{"sessionId":"%s","cwd":"%s","role":"supervisor"}\n' "$LEGACY_SESSION" "$WORK_REPO" > "$SOLO_DIR/runs/legacy.json"
+assert_line "$(cd "$SOLO_PROJECT" && solo_cli --mode resume --session "$LEGACY_SESSION" --prompt Resume)" \
+  "role: supervisor (session:$LEGACY_SESSION)" "solo caller never replaces a saved non-solo project"
+printf '{"sessionId":"%s","role":"solo"}\n' "$LEGACY_SESSION" > "$SOLO_DIR/runs/legacy.json"
+assert_solo_blocked --mode resume --session "$LEGACY_SESSION"
+CLEARED_SESSION=aaaaaaac-2222-3333-4444-555555555555
+CLEARED_RC=0
+CLEARED_OUT="$(solo_cli --mode resume --session "$CLEARED_SESSION" --prompt Resume 2>&1)" || CLEARED_RC=$?
+assert_eq "$CLEARED_RC" 2 "implicit resume with cleared history is blocked when project solo rules exist"
+assert_contains "$CLEARED_OUT" "session cwd is unknown" "cleared-history resume block mentions unknown session cwd"
+assert_line "$(solo_cli --mode resume --session "$CLEARED_SESSION" --cwd "$WORK_REPO" --prompt Resume)" \
+  "role: standard (global)" "explicit non-solo cwd allows resuming cleared session"
+assert_line "$(solo_cli --mode resume --session "$CLEARED_SESSION" --role standard --prompt Resume)" \
+  "role: standard (cli)" "explicit non-solo role allows resuming cleared session"
+
+# 17. Reading the design director has no runtime or storage side effects.
+PREF_FILE="$SOLO_DIR/ui-prefs.json"
+DEFAULT_DIRECTOR=$'designDirector: auto\nsource: default'
+: > "$SOLO_ARGS"
+assert_eq "$(solo_cli --get-design-director)" "$DEFAULT_DIRECTOR" "missing prefs"
+for raw in '{' '{"locale":"zh"}' '{"designDirector":"unknown"}' '{"designDirector":"codex\n"}'; do
+  printf '%s\n' "$raw" > "$PREF_FILE"
+  assert_eq "$(solo_cli --get-design-director)" "$DEFAULT_DIRECTOR" "invalid or legacy prefs: $raw"
+done
+for director in auto codex antigravity subagent; do
+  printf '{"locale":"zh","designDirector":"%s"}\n' "$director" > "$PREF_FILE"
+  assert_eq "$(CODEX_WORKER_ROLE=solo solo_cli --get-design-director)" \
+    "designDirector: $director"$'\nsource: prefs' "explicit $director preference"
+done
+for parser in none node python3 jq; do
+  expected="$DEFAULT_DIRECTOR"
+  if [[ "$parser" != none ]]; then
+    command -v "$parser" >/dev/null || continue
+    ln -s "$(command -v "$parser")" "$ROLE_BIN/$parser"
+    expected=$'designDirector: subagent\nsource: prefs'
+  fi
+  assert_eq "$(PATH="$ROLE_BIN" CODEX_WORKER_STATE_DIR="$SOLO_DIR/runs" /bin/bash "$WRAPPER" --get-design-director)" \
+    "$expected" "read preference using $parser"
+  if [[ "$parser" != none ]]; then rm "$ROLE_BIN/$parser"; fi
+done
+assert_eq "$(CODEX_WORKER_STATE_DIR=off /bin/bash "$WRAPPER" --get-design-director)" "$DEFAULT_DIRECTOR" "disabled prefs"
+assert_eq "$(cat "$SOLO_ARGS")" "" "reading preferences never launches Codex"
 
 echo "Passed: $PASS, Failed: $FAIL"
 if [[ $FAIL -ne 0 ]]; then

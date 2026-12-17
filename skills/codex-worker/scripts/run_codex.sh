@@ -8,80 +8,6 @@ cleanup() {
   fi
 }
 
-iso_utc_now() {
-  date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || printf ''
-}
-
-json_escape() {
-  local raw="$1"
-  raw="${raw//\\/\\\\}"
-  raw="${raw//\"/\\\"}"
-  raw="${raw//$'\t'/\\t}"
-  raw="${raw//$'\r'/\\r}"
-  raw="${raw//$'\n'/\\n}"
-  raw="$(printf '%s' "$raw" | tr -d '\000-\037')"
-  printf '%s' "$raw"
-}
-
-sanitize_single_line() {
-  local raw="$1"
-  local max_len="${2:-120}"
-  raw="$(printf '%s' "$raw" | tr '\r\n\t' '   ' | tr -cd '[:print:]\200-\377' | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//; s/[[:space:]]+/ /g')"
-  if [[ ${#raw} -gt $max_len ]]; then
-    raw="${raw:0:$((max_len - 1))}…"
-  fi
-  printf '%s' "$raw"
-}
-
-fetch_antigravity_conversation_title() {
-  local conv_id="$1"
-  local ls_addr="${ANTIGRAVITY_LS_ADDRESS:-}"
-  [[ -n "$conv_id" && -n "$ls_addr" && -n "${ANTIGRAVITY_CSRF_TOKEN:-}" ]] || return 0
-  # Only allow loopback addresses so CSRF tokens can never be sent to remote hosts.
-  local loopback_re='^(localhost|127\.0\.0\.1|\[::1\]):[0-9]{1,5}$'
-  [[ "$ls_addr" =~ $loopback_re ]] || return 0
-  command -v curl >/dev/null 2>&1 || return 0
-  local resp=""
-  # Disable ~/.curlrc (-q) and all proxies (--noproxy '*') and pass headers via stdin.
-  resp="$(
-    curl -q --noproxy '*' -sS --max-time 1 -X POST \
-      -K - \
-      -d "{\"conversationId\":\"$(json_escape "$conv_id")\"}" \
-      "http://${ls_addr}/product.v1.ConversationService/GetConversation" <<EOF 2>/dev/null || true
-header = "Content-Type: application/json"
-header = "Connect-Protocol-Version: 1"
-header = "x-antigravity-csrf-token: ${ANTIGRAVITY_CSRF_TOKEN}"
-EOF
-  )"
-  [[ -n "$resp" ]] || return 0
-  local parsed=""
-  if command -v node >/dev/null 2>&1; then
-    parsed="$(printf '%s' "$resp" | node -e '
-      try {
-        const d = JSON.parse(require("fs").readFileSync(0, "utf8"));
-        const c = d.conversation || d || {};
-        const title = (c.annotations && c.annotations.title) || (c.state && c.state.summary) || "";
-        if (title) process.stdout.write(String(title));
-      } catch {}
-    ' 2>/dev/null || true)"
-  elif command -v python3 >/dev/null 2>&1; then
-    parsed="$(printf '%s' "$resp" | python3 -c '
-import json, sys
-try:
-    d = json.load(sys.stdin)
-    c = d.get("conversation", d) if isinstance(d, dict) else {}
-    t = ((c.get("annotations") or {}).get("title") or (c.get("state") or {}).get("summary") or "")
-    if t:
-        sys.stdout.write(str(t))
-except Exception:
-    pass
-' 2>/dev/null || true)"
-  fi
-  if [[ -n "$parsed" ]]; then
-    sanitize_single_line "$parsed" 80
-  fi
-}
-
 is_disabled_flag() {
   case "$1" in
     ""|[Oo][Ff][Ff]|[Nn][Oo][Nn][Ee]|0) return 0 ;;
@@ -93,11 +19,6 @@ trim_env() {
   local value="$1"
   value="${value#"${value%%[![:space:]]*}"}"
   printf '%s' "${value%"${value##*[![:space:]]}"}"
-}
-
-check_role_path() {
-  local LC_ALL=C
-  [[ "$1" != *[[:cntrl:]]* ]] || role_error "invalid control character in ${2:-role project path}"
 }
 
 resolve_state_root_dir() {
@@ -117,18 +38,6 @@ resolve_state_root_dir() {
     return 0
   fi
   normalize_role_path "$(to_abs_raw "$requested_dir")"
-}
-
-resolve_presets_file_path() {
-  if [[ "${CODEX_WORKER_PRESETS_FILE+x}" == "x" ]]; then
-    if is_disabled_flag "$CODEX_WORKER_PRESETS_FILE"; then
-      return 1
-    fi
-    printf '%s\n' "$CODEX_WORKER_PRESETS_FILE"
-    return 0
-  fi
-  [[ -n "$STATE_DIR" ]] || return 1
-  printf '%s/presets.json\n' "${STATE_DIR%/*}"
 }
 
 resolve_git_main_root() {
@@ -153,13 +62,6 @@ role_error() {
   exit 2
 }
 
-validate_role() {
-  case "$1" in
-    standard|swapped|supervisor|codex-lead) ;;
-    *) role_error "invalid role profile (expected standard|swapped|supervisor|codex-lead)" ;;
-  esac
-}
-
 validate_sandbox() {
   case "$1" in
     read-only|workspace-write|danger-full-access) ;;
@@ -168,574 +70,6 @@ validate_sandbox() {
       exit 2
       ;;
   esac
-}
-
-# State records are flat JSON written by write_state_file. Match whole fields only,
-# so escaped quotes in a prompt or label cannot supply a role or session.
-restore_session_role() {
-  local LC_ALL=C file data newest=""
-  local object_re='^[[:space:]]*\{.*\}[[:space:]]*$'
-  local session_re='[{,][[:space:]]*"sessionId"[[:space:]]*:[[:space:]]*"([0-9a-fA-F-]+)"[[:space:]]*[,}]'
-  local role_re='[{,][[:space:]]*"role"[[:space:]]*:[[:space:]]*"(standard|swapped|supervisor|codex-lead)"[[:space:]]*[,}]'
-  [[ -d "$STATE_DIR" ]] || return 0
-  for file in "$STATE_DIR"/*.json; do
-    [[ -f "$file" && ! -L "$file" && -r "$file" ]] || continue
-    [[ -z "$newest" || ! "$newest" -nt "$file" ]] || continue
-    if IFS= read -r -d '' data < "$file"; then continue; fi
-    [[ "$data" =~ $object_re ]] || continue
-    [[ "$data" =~ $session_re && "${BASH_REMATCH[1]}" == "$SESSION_ID" ]] || continue
-    [[ "$data" =~ $role_re ]] || continue
-    # macOS Bash 3.2 compares whole seconds only. Resolve close writes with
-    # BSD stat when available, otherwise break ties by the sorted run IDs.
-    if [[ -n "$newest" && ! "$file" -nt "$newest" && "$OSTYPE" == darwin* ]] &&
-       [[ "$(stat -f %Fm "$file" 2>/dev/null)" < "$(stat -f %Fm "$newest" 2>/dev/null)" ]]; then
-      continue
-    fi
-    ROLE="${BASH_REMATCH[1]}"
-    ROLE_SOURCE="session:$SESSION_ID"
-    newest="$file"
-  done
-}
-
-# Follow symlinks before folding the missing suffix, including deleted checkouts.
-normalize_role_path() {
-  local dir="$1" part result="" rest=""
-  [[ "$dir" == /* ]] || role_error "invalid role project path"
-  check_role_path "$dir"
-  while [[ -n "$dir" ]]; do
-    if [[ -d "$dir" ]] && result="$(resolve_existing_dir "$dir")"; then
-      check_role_path "$result"
-      result="${result%/}"
-      break
-    fi
-    rest="/${dir##*/}$rest"
-    dir="${dir%/*}"
-  done
-  while [[ -n "$rest" ]]; do
-    part="${rest%%/*}"
-    if [[ "$rest" == */* ]]; then rest="${rest#*/}"; else rest=""; fi
-    case "$part" in
-      ''|.) ;;
-      ..) result="${result%/*}" ;;
-      *) result="$result/$part" ;;
-    esac
-  done
-  printf '%s' "${result:-/}"
-}
-
-resolve_role_file() {
-  [[ -n "$STATE_DIR" ]] || return 0
-  if [[ "${CODEX_WORKER_ROLES_FILE+x}" == x ]]; then
-    ROLE_FILE="$(trim_env "$CODEX_WORKER_ROLES_FILE")"
-  else
-    ROLE_FILE="${STATE_DIR%/*}/roles.v1.tsv"
-  fi
-  if is_disabled_flag "$ROLE_FILE"; then ROLE_FILE=""; return 0; fi
-  ROLE_FILE="$(normalize_role_path "$(to_abs_raw "$ROLE_FILE")")"
-}
-
-read_roles() {
-  local LC_ALL=C line key value data="" n=0 i found
-  [[ -e "$ROLE_FILE" ]] || return 0
-  [[ -f "$ROLE_FILE" ]] || role_error "expected a role file"
-  # read -d '' stops only on NUL. Parse the same snapshot, even if a writer
-  # replaces the file while we are reading it.
-  [[ -r "$ROLE_FILE" ]] || role_error "cannot read role file"
-  if IFS= read -r -d '' data < "$ROLE_FILE"; then role_error "invalid NUL byte in roles.v1.tsv"; fi
-  while IFS= read -r line || [[ -n "$line" ]]; do
-    n=$((n + 1))
-    case "$n:$line" in
-      1:$'version\t1') ;;
-      2:$'revision\t'*)
-        value="${line#*$'\t'}"
-        [[ "$value" =~ ^[0-9]+$ ]] || role_error "invalid role revision"
-        value="${value#"${value%%[!0]*}"}"
-        [[ ${#value} -le 16 && "${value:-0}" -le 9007199254740991 ]] || role_error "invalid role revision"
-        ROLE_REVISION="${value:-0}" ;;
-      3:$'global\t'*)
-        ROLE_GLOBAL="${line#*$'\t'}"
-        validate_role "$ROLE_GLOBAL" ;;
-      *:$'project\t'*)
-        [[ "$n" -gt 3 ]] || role_error "invalid roles.v1.tsv header"
-        value="${line#*$'\t'}"
-        key="$(normalize_role_path "${value%$'\t'*}")"
-        value="${value##*$'\t'}"
-        validate_role "$value"
-        found=0
-        for ((i=0; i<${#ROLE_DIRS[@]}; i++)); do
-          if [[ "${ROLE_DIRS[i]}" == "$key" ]]; then
-            ROLE_VALUES[i]="$value"
-            found=1
-            break
-          fi
-        done
-        if [[ "$found" -eq 0 ]]; then
-          ROLE_DIRS+=("$key")
-          ROLE_VALUES+=("$value")
-        fi ;;
-      *) role_error "invalid roles.v1.tsv row" ;;
-    esac
-  done <<< "${data%$'\n'}"
-  [[ "$n" -ge 3 ]] || role_error "invalid roles.v1.tsv header"
-}
-
-match_role_project() {
-  local target="$1" key i
-  for ((i=0; i<${#ROLE_DIRS[@]}; i++)); do
-    key="${ROLE_DIRS[i]}"
-    [[ -n "$key" ]] || continue
-    if [[ "$target" == "$key" || "$target" == "${key%/}/"* ]] && [[ ${#key} -ge ${#ROLE_PROJECT} ]]; then
-      ROLE_PROJECT="$key"
-      ROLE="${ROLE_VALUES[i]}"
-      ROLE_SOURCE="project:$key"
-    fi
-  done
-}
-
-resolve_disk_role() {
-  local target="$1"
-  ROLE_PROJECT=""
-  ROLE="${ROLE_GLOBAL:-standard}"
-  ROLE_SOURCE=default
-  if [[ -n "$ROLE_GLOBAL" ]]; then ROLE_SOURCE=global; fi
-  if [[ -n "$target" && ${#ROLE_DIRS[@]} -gt 0 ]]; then
-    match_role_project "$target"
-    if [[ -z "$ROLE_PROJECT" ]]; then match_role_project "$(resolve_git_main_root "$target")"; fi
-  fi
-}
-
-write_role() {
-  local key="" i
-  if [[ "$ROLE_SCOPE" == project ]]; then
-    key="$LOOKUP_CWD"
-    if [[ "$CWD_SET" -eq 0 ]]; then
-      key="$(git -C "$CWD" rev-parse --show-toplevel 2>/dev/null || pwd -P)"
-    fi
-    key="$(normalize_role_path "$key")"
-  fi
-  # Swap the persisted role, independent of temporary environment overrides.
-  if [[ "$ROLE_ACTION" == --swap-role ]]; then
-    resolve_disk_role "$key"
-    case "$ROLE" in
-      standard) ROLE_VALUE=swapped ;;
-      swapped) ROLE_VALUE=standard ;;
-      supervisor) ROLE_VALUE=codex-lead ;;
-      codex-lead) ROLE_VALUE=supervisor ;;
-    esac
-  fi
-  [[ "$ROLE_REVISION" -lt 9007199254740991 ]] || role_error "role revision limit reached"
-  ROLE_REVISION=$((ROLE_REVISION + 1))
-  if [[ -z "$key" ]]; then
-    ROLE_GLOBAL="$ROLE_VALUE"
-  else
-    for ((i=0; i<${#ROLE_DIRS[@]}; i++)); do
-      if [[ "${ROLE_DIRS[i]}" == "$key" ]]; then ROLE_DIRS[i]=""; fi
-    done
-    if [[ -n "$ROLE_VALUE" ]]; then
-      ROLE_DIRS+=("$key")
-      ROLE_VALUES+=("$ROLE_VALUE")
-    fi
-  fi
-  ROLE_GLOBAL="${ROLE_GLOBAL:-standard}"
-  LOCK_TMP="$(mktemp "$ROLE_FILE.tmp.XXXXXX")"
-  {
-    printf 'version\t1\nrevision\t%s\nglobal\t%s\n' "$ROLE_REVISION" "$ROLE_GLOBAL"
-    for ((i=0; i<${#ROLE_DIRS[@]}; i++)); do
-      if [[ -n "${ROLE_DIRS[i]}" ]]; then
-        printf 'project\t%s\t%s\n' "${ROLE_DIRS[i]}" "${ROLE_VALUES[i]}"
-      fi
-    done
-  } > "$LOCK_TMP"
-  mv -f -- "$LOCK_TMP" "$ROLE_FILE"
-}
-
-role_command() {
-  resolve_role_file
-  case "$ROLE_SCOPE" in
-    ''|global|project) ;;
-    *) role_error "expected --scope global|project" ;;
-  esac
-  if [[ "$ROLE_ACTION" != --get-role ]]; then
-    if [[ "$ROLE_ACTION" == --clear-role ]]; then
-      [[ "$ROLE_SCOPE" != global ]] || role_error "--clear-role requires project scope"
-      ROLE_SCOPE=project
-    fi
-    if [[ "$ROLE_ACTION" == --set-role ]]; then validate_role "$ROLE_VALUE"; fi
-    umask 077
-    [[ -n "$ROLE_FILE" ]] || role_error "role storage is disabled"
-    mkdir -p -- "$(dirname -- "$ROLE_FILE")"
-    acquire_state_lock "$ROLE_FILE.lock" roles
-  fi
-  read_roles
-  if [[ "$ROLE_ACTION" != --get-role ]]; then write_role; fi
-  if [[ -n "${CODEX_WORKER_ROLE:-}" ]]; then
-    ROLE="$CODEX_WORKER_ROLE"
-    ROLE_SOURCE=env
-    ROLE_PROJECT=""
-  else
-    resolve_disk_role "$LOOKUP_CWD"
-  fi
-  printf 'profile: %s\nsource: %s\nprojectPath: %s\nrevision: %s\n' "$ROLE" "$ROLE_SOURCE" "$ROLE_PROJECT" "$ROLE_REVISION"
-}
-
-apply_stage_presets() {
-  EFFECTIVE_STAGE="$STAGE"
-  if [[ -z "$EFFECTIVE_STAGE" ]]; then
-    case "$MODE" in
-      review) EFFECTIVE_STAGE="review" ;;
-      resume) EFFECTIVE_STAGE="trim" ;;
-    esac
-  fi
-
-  local preset_model=""
-  local preset_effort=""
-  local presets_file=""
-  if [[ -n "$EFFECTIVE_STAGE" ]]; then
-    presets_file="$(resolve_presets_file_path 2>/dev/null || true)"
-  fi
-
-  if [[ -n "$presets_file" && -f "$presets_file" && ( "$MODEL_CLI_SET" -eq 0 || "$EFFORT_CLI_SET" -eq 0 ) ]]; then
-    local lookup_cwd="$LOOKUP_CWD"
-    local git_main_root
-    git_main_root="$(resolve_git_main_root "$lookup_cwd")"
-    local lookup_out=""
-    if command -v node >/dev/null 2>&1; then
-      lookup_out="$(node -e '
-        const fs = require("fs");
-        const path = require("path");
-        const [presetsPath, cwd, gitRoot, stage] = process.argv.slice(1);
-        try {
-          const data = JSON.parse(fs.readFileSync(presetsPath, "utf8"));
-          if (!data || typeof data !== "object") process.exit(0);
-          const norm = (p) => {
-            if (!p || typeof p !== "string") return "";
-            const resolved = path.resolve(p);
-            return resolved.length > 1 ? resolved.replace(/\/+$/, "") : resolved;
-          };
-          const projects = data.projects && typeof data.projects === "object" ? data.projects : {};
-          const keys = Object.keys(projects);
-          const findMatch = (target) => {
-            const t = norm(target);
-            if (!t) return null;
-            let bestKey = "";
-            let bestLen = -1;
-            for (const rawKey of keys) {
-              const k = norm(rawKey);
-              if (!k) continue;
-              if (t === k || (k === "/" ? t.startsWith("/") : t.startsWith(k + "/"))) {
-                if (k.length > bestLen) {
-                  bestLen = k.length;
-                  bestKey = rawKey;
-                }
-              }
-            }
-            return bestKey ? { key: bestKey, entry: projects[bestKey] } : null;
-          };
-          const projMatch = findMatch(cwd) || (gitRoot && gitRoot !== cwd ? findMatch(gitRoot) : null);
-          const projStage = projMatch?.entry?.stages?.[stage] || {};
-          const globalStage = data.global?.[stage] || {};
-          const projModel = String(projStage.model || "").trim();
-          const projEffort = String(projStage.effort || "").trim();
-          const globModel = String(globalStage.model || "").trim();
-          const globEffort = String(globalStage.effort || "").trim();
-          const model = projModel || globModel;
-          const modelSrc = projModel ? `project:${projMatch.key}:${stage}` : (globModel ? `global:${stage}` : "");
-          const effort = projEffort || globEffort;
-          const effortSrc = projEffort ? `project:${projMatch.key}:${stage}` : (globEffort ? `global:${stage}` : "");
-          process.stdout.write(`${model}\n${modelSrc}\n${effort}\n${effortSrc}\n`);
-        } catch {}
-      ' "$presets_file" "$lookup_cwd" "$git_main_root" "$EFFECTIVE_STAGE" 2>/dev/null || true)"
-    elif command -v python3 >/dev/null 2>&1; then
-      lookup_out="$(python3 -c '
-import json, os, sys
-presets_path, cwd, git_root, stage = sys.argv[1:5]
-def norm(p):
-    if not p or not isinstance(p, str): return ""
-    r = os.path.abspath(p)
-    return r.rstrip("/") if len(r) > 1 else r
-try:
-    with open(presets_path, "r", encoding="utf-8") as f:
-        data = json.load(f)
-    if not isinstance(data, dict): sys.exit(0)
-    projects = data.get("projects") if isinstance(data.get("projects"), dict) else {}
-    def find_match(target):
-        t = norm(target)
-        if not t: return None
-        best_k, best_len = "", -1
-        for rk in projects.keys():
-            k = norm(rk)
-            if not k: continue
-            if t == k or (t.startswith("/") if k == "/" else t.startswith(k + "/")):
-                if len(k) > best_len:
-                    best_len, best_k = len(k), rk
-        return (best_k, projects[best_k]) if best_k else None
-    pm = find_match(cwd) or (find_match(git_root) if git_root and git_root != cwd else None)
-    ps = ((pm[1].get("stages") or {}).get(stage) or {}) if pm and isinstance(pm[1], dict) else {}
-    gs = ((data.get("global") or {}).get(stage) or {}) if isinstance(data.get("global"), dict) else {}
-    pm_m = str(ps.get("model") or "").strip()
-    pm_e = str(ps.get("effort") or "").strip()
-    gm_m = str(gs.get("model") or "").strip()
-    gm_e = str(gs.get("effort") or "").strip()
-    m = pm_m or gm_m
-    m_src = f"project:{pm[0]}:{stage}" if pm_m else (f"global:{stage}" if gm_m else "")
-    e = pm_e or gm_e
-    e_src = f"project:{pm[0]}:{stage}" if pm_e else (f"global:{stage}" if gm_e else "")
-    sys.stdout.write(f"{m}\n{m_src}\n{e}\n{e_src}\n")
-except Exception:
-    pass
-' "$presets_file" "$lookup_cwd" "$git_main_root" "$EFFECTIVE_STAGE" 2>/dev/null || true)"
-    fi
-    if [[ -n "$lookup_out" ]]; then
-      local preset_model_src=""
-      local preset_effort_src=""
-      {
-        IFS= read -r preset_model || true
-        IFS= read -r preset_model_src || true
-        IFS= read -r preset_effort || true
-        IFS= read -r preset_effort_src || true
-      } <<< "$lookup_out"
-      local used_model_src=""
-      local used_effort_src=""
-      if [[ "$MODEL_CLI_SET" -eq 0 && -n "$preset_model" ]]; then
-        MODEL="$preset_model"
-        used_model_src="$preset_model_src"
-      fi
-      if [[ "$EFFORT_CLI_SET" -eq 0 && -n "$preset_effort" ]]; then
-        EFFORT="$preset_effort"
-        used_effort_src="$preset_effort_src"
-      fi
-      if [[ -n "$used_model_src" && -n "$used_effort_src" ]]; then
-        if [[ "$used_model_src" == "$used_effort_src" ]]; then
-          PRESET_SOURCE="$used_model_src (model=$MODEL, effort=$EFFORT)"
-        else
-          PRESET_SOURCE="model=$MODEL [$used_model_src], effort=$EFFORT [$used_effort_src]"
-        fi
-      elif [[ -n "$used_model_src" ]]; then
-        PRESET_SOURCE="$used_model_src (model=$MODEL)"
-      elif [[ -n "$used_effort_src" ]]; then
-        PRESET_SOURCE="$used_effort_src (effort=$EFFORT)"
-      fi
-    fi
-  fi
-
-  if [[ "$MODEL_CLI_SET" -eq 0 && -z "$MODEL" && -n "${CODEX_WORKER_MODEL:-}" ]]; then
-    MODEL="$CODEX_WORKER_MODEL"
-  fi
-  if [[ "$EFFORT_CLI_SET" -eq 0 && -z "$EFFORT" && -n "${CODEX_WORKER_EFFORT:-}" ]]; then
-    EFFORT="$CODEX_WORKER_EFFORT"
-  fi
-}
-
-init_state_tracking() {
-  local requested_dir="$STATE_DIR"
-  if [[ -z "$requested_dir" ]]; then
-    STATE_ENABLED=0
-    return 0
-  fi
-
-  if ! mkdir -p -- "$requested_dir" 2>/dev/null; then
-    STATE_ENABLED=0
-    return 0
-  fi
-  chmod -- 700 "$requested_dir" 2>/dev/null || true
-
-  local resolved_state_dir=""
-  resolved_state_dir="$(resolve_existing_dir "$requested_dir" 2>/dev/null || true)"
-  if [[ -z "$resolved_state_dir" ]]; then
-    STATE_ENABLED=0
-    return 0
-  fi
-
-  STATE_DIR="$resolved_state_dir"
-  STARTED_AT="$(iso_utc_now)"
-  local stamp
-  stamp="$(date -u '+%Y%m%dT%H%M%SZ' 2>/dev/null || printf 'run')"
-  RUN_ID="${stamp}-$$-${RANDOM}"
-  STATE_FILE="${STATE_DIR}/${RUN_ID}.json"
-  STATE_ENABLED=1
-  WRAPPER_START_TIME="$(ps -p "$$" -o lstart= 2>/dev/null | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//; s/[[:space:]]+/ /g' || true)"
-
-  if [[ -n "$LABEL" ]]; then
-    LABEL="$(sanitize_single_line "$LABEL" 120)"
-  fi
-  if [[ -n "$TASK_NAME" ]]; then
-    TASK_NAME="$(sanitize_single_line "$TASK_NAME" 80)"
-  fi
-  CONVERSATION_ID="${ANTIGRAVITY_CONVERSATION_ID:-}"
-  if [[ -n "$CONVERSATION_ID" ]]; then
-    CONVERSATION_TITLE="$(fetch_antigravity_conversation_title "$CONVERSATION_ID")"
-  fi
-  if [[ "$HAS_PROMPT" -eq 1 && -s "$PROMPT_FILE" ]]; then
-    local first_line=""
-    first_line="$(awk 'NF { print; exit }' "$PROMPT_FILE" 2>/dev/null || true)"
-    PROMPT_PREVIEW="$(sanitize_single_line "$first_line" 140)"
-  elif [[ "$MODE" == "review" && ${#REVIEW_SELECTOR[@]} -gt 0 ]]; then
-    PROMPT_PREVIEW="$(sanitize_single_line "review ${REVIEW_SELECTOR[*]}" 140)"
-  fi
-}
-
-write_state_file() {
-  [[ "$STATE_ENABLED" -eq 1 ]] || return 0
-  local run_status="$1"
-  local exit_code_val="$2"
-  local finished_at_val="$3"
-  local now_ts
-  now_ts="$(iso_utc_now)"
-
-  local state_cwd="${REPORT_CWD:-${CWD:-}}"
-  local state_session="${EXTRACTED_SESSION:-$SESSION_ID}"
-  local state_sandbox="$SANDBOX"
-  if [[ "$MODE" == "review" ]]; then
-    state_sandbox="read-only"
-  elif [[ "$MODE" == "resume" && "$SANDBOX_SET" -eq 0 ]]; then
-    state_sandbox=""
-  fi
-  local state_out_file=""
-  if [[ -s "$SAVED_REPORT" ]]; then state_out_file="$SAVED_REPORT"; fi
-  local exit_json="null"
-  if [[ -n "$exit_code_val" ]]; then
-    exit_json="$exit_code_val"
-  fi
-  local tokens_json="null"
-  local tokens_digits="${EXTRACTED_TOKENS//,/}"
-  if [[ -n "$tokens_digits" && "$tokens_digits" =~ ^[0-9]+$ ]]; then
-    tokens_digits="${tokens_digits#"${tokens_digits%%[!0]*}"}"
-    tokens_json="${tokens_digits:-0}"
-  fi
-  local child_pid_json="null"
-  if [[ -n "$CHILD_PID" && "$CHILD_PID" =~ ^[0-9]+$ ]]; then
-    child_pid_json="$CHILD_PID"
-  fi
-  local finished_json="null"
-  if [[ -n "$finished_at_val" ]]; then
-    finished_json="\"$(json_escape "$finished_at_val")\""
-  fi
-
-  local tmp_state=""
-  tmp_state="$(mktemp "${STATE_DIR}/.tmp.${RUN_ID}.XXXXXX" 2>/dev/null || true)"
-  [[ -n "$tmp_state" ]] || return 0
-
-  if (
-    umask 077
-    printf '{\n'
-    printf '  "version": 1,\n'
-    printf '  "runId": "%s",\n' "$(json_escape "$RUN_ID")"
-    printf '  "label": "%s",\n' "$(json_escape "$LABEL")"
-    printf '  "task": "%s",\n' "$(json_escape "$TASK_NAME")"
-    printf '  "conversationId": "%s",\n' "$(json_escape "$CONVERSATION_ID")"
-    printf '  "conversationTitle": "%s",\n' "$(json_escape "$CONVERSATION_TITLE")"
-    printf '  "mode": "%s",\n' "$(json_escape "$MODE")"
-    printf '  "stage": "%s",\n' "$(json_escape "$EFFECTIVE_STAGE")"
-    review_state_json
-    printf '  "role": "%s",\n' "$ROLE"
-    printf '  "roleSource": "%s",\n' "$(json_escape "$ROLE_SOURCE")"
-    printf '  "presetSource": "%s",\n' "$(json_escape "$PRESET_SOURCE")"
-    printf '  "model": "%s",\n' "$(json_escape "$MODEL")"
-    printf '  "effort": "%s",\n' "$(json_escape "$EFFORT")"
-    printf '  "sandbox": "%s",\n' "$(json_escape "$state_sandbox")"
-    printf '  "cwd": "%s",\n' "$(json_escape "$state_cwd")"
-    printf '  "promptPreview": "%s",\n' "$(json_escape "$PROMPT_PREVIEW")"
-    printf '  "wrapperPid": %s,\n' "$$"
-    printf '  "wrapperStartTime": "%s",\n' "$(json_escape "$WRAPPER_START_TIME")"
-    printf '  "childPid": %s,\n' "$child_pid_json"
-    printf '  "logFile": "%s",\n' "$(json_escape "$LOG_FILE")"
-    printf '  "outFile": "%s",\n' "$(json_escape "$state_out_file")"
-    printf '  "sessionId": "%s",\n' "$(json_escape "$state_session")"
-    printf '  "tokensUsed": %s,\n' "$tokens_json"
-    printf '  "status": "%s",\n' "$(json_escape "$run_status")"
-    printf '  "exitCode": %s,\n' "$exit_json"
-    printf '  "startedAt": "%s",\n' "$(json_escape "$STARTED_AT")"
-    printf '  "updatedAt": "%s",\n' "$(json_escape "$now_ts")"
-    printf '  "finishedAt": %s\n' "$finished_json"
-    printf '}\n'
-  ) >"$tmp_state" 2>/dev/null; then
-    chmod -- 600 "$tmp_state" 2>/dev/null || true
-    mv -f -- "$tmp_state" "$STATE_FILE" 2>/dev/null || rm -f -- "$tmp_state" 2>/dev/null || true
-  else
-    rm -f -- "$tmp_state" 2>/dev/null || true
-  fi
-}
-
-extract_log_metadata() {
-  EXTRACTED_SESSION=""
-  EXTRACTED_TOKENS=""
-  local extracted_workdir=""
-  REPORT_CWD="${CWD:-$(pwd -P)}"
-
-  if [[ "$LOG_READY" -eq 1 && -f "$LOG_FILE" ]]; then
-    EXTRACTED_SESSION="$(grep -m1 '^session id:' "$LOG_FILE" | sed 's/^session id:[[:space:]]*//' || true)"
-    extracted_workdir="$(grep -m1 '^workdir:' "$LOG_FILE" | sed 's/^workdir:[[:space:]]*//' || true)"
-    EXTRACTED_TOKENS="$(awk '
-      prev == "tokens used" && $0 ~ /^[[:space:]]*[0-9][0-9,]*[[:space:]]*$/ {
-        gsub(/[[:space:]]/, "", $0)
-        last = $0
-      }
-      { prev = $0 }
-      END { if (last != "") print last }
-    ' "$LOG_FILE" || true)"
-  fi
-
-  if [[ -n "$extracted_workdir" ]]; then
-    REPORT_CWD="$extracted_workdir"
-  elif [[ "$MODE" == "resume" && "$CWD_SET" -eq 0 ]]; then
-    REPORT_CWD="(session default)"
-  fi
-}
-
-deliver_report() {
-  [[ "$EXIT_CODE" -eq 0 && "$OUT_USER_SET" -eq 1 ]] || return 0
-  if [[ -s "$RUN_OUT_FILE" && ! -d "$OUT_FILE" ]] &&
-     cp -- "$RUN_OUT_FILE" "$OUT_FILE" && [[ -f "$OUT_FILE" && -s "$OUT_FILE" ]]; then
-    SAVED_REPORT="$OUT_FILE"
-  else
-    echo "error: failed to deliver report to --out $OUT_FILE" >&2
-    SAVED_REPORT="$RUN_OUT_FILE"
-    EXIT_CODE=1
-  fi
-}
-
-emit_report() {
-  local status_label="$1"
-  local exit_code="$2"
-  local git_dirty=""
-
-  local extracted_session="$EXTRACTED_SESSION"
-  local tokens_used="$EXTRACTED_TOKENS"
-  local report_cwd="$REPORT_CWD"
-
-  echo "status: $status_label (exit $exit_code)"
-  echo "mode: $MODE"
-  report_review
-  printf 'role: %s (%s)\n' "$ROLE" "$ROLE_SOURCE"
-  [[ -n "$PRESET_SOURCE" ]] && echo "preset: $PRESET_SOURCE"
-  echo "cwd: $report_cwd"
-  [[ -n "$extracted_session" ]] && echo "session_id: $extracted_session"
-  [[ -n "$tokens_used" ]] && echo "tokens_used: $tokens_used"
-  [[ -n "$LOG_FILE" ]] && echo "log_file: $LOG_FILE"
-  [[ -s "$SAVED_REPORT" ]] && echo "out_file: $SAVED_REPORT"
-
-  if [[ "$exit_code" -ne 0 && -d "$report_cwd" ]] && command -v git >/dev/null 2>&1; then
-    git_dirty="$(git -C "$report_cwd" status --short 2>/dev/null | head -n 20 || true)"
-    if [[ -n "$git_dirty" ]]; then
-      echo "--- WORKTREE CHANGES ---"
-      printf '%s\n' "$git_dirty"
-    fi
-  fi
-
-  echo "--- FINAL REPORT ---"
-  if [[ -n "${RUN_OUT_FILE:-}" && -s "$RUN_OUT_FILE" ]]; then
-    cat -- "$RUN_OUT_FILE"
-  elif [[ "$LOG_READY" -eq 1 && -f "$LOG_FILE" ]]; then
-    echo "(no -o final message written; tail of raw log:)"
-    tail -n 40 -- "$LOG_FILE"
-  else
-    echo "(interrupted before Codex started)"
-  fi
-
-  if [[ "$exit_code" -ne 0 && "$LOG_READY" -eq 1 && -f "$LOG_FILE" ]]; then
-    echo "--- ERROR LOG TAIL ---"
-    tail -n 40 -- "$LOG_FILE"
-  fi
 }
 
 live_child_pids() {
@@ -858,10 +192,11 @@ Options:
   --reset-review-round          Reset --milestone only with explicit user authorization.
                                 Use alone to reset, or with a review to restart at Round 1.
   --role <profile>              Override role for this run only (standard, swapped,
-                                supervisor, codex-lead)
+                                supervisor, codex-lead). solo blocks Codex.
   --get-role                    Show the effective role and disk revision
-  --set-role <profile>          Persist a role
-  --swap-role                   Swap standard/swapped or supervisor/codex-lead
+  --get-design-director         Show the default design director and its source
+  --set-role <profile>          Persist a role, including solo
+  --swap-role                   Swap standard/swapped or supervisor/codex-lead, or exit solo to standard
   --clear-role                  Remove the project override
   --scope <global|project>      Target for set/swap (default: global)
   --cwd <dir>                   Working directory (default: current directory;
@@ -985,6 +320,7 @@ main() {
   WORKTREE=0
   SKIP_GIT_CHECK=1
   SESSION_ID=""
+  SESSION_CWD=""
   REVIEW_SELECTOR=()
   init_review_state
   RUN_OUT_FILE=""
@@ -1024,7 +360,7 @@ main() {
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --mode) MODE="${2:?missing value for --mode}"; shift 2 ;;
-      --get-role|--set-role|--swap-role|--clear-role)
+      --get-role|--set-role|--swap-role|--clear-role|--get-design-director)
         [[ -z "$ROLE_ACTION" ]] || role_error "specify only one role operation"
         ROLE_ACTION="$1"
         if [[ "$1" == --set-role ]]; then
@@ -1110,30 +446,14 @@ main() {
   if [[ "$MODE" == resume && "$CWD_SET" -eq 0 ]]; then LOOKUP_CWD=""; fi
 
   STATE_DIR="$(resolve_state_root_dir)"
-  prepare_review
-  CODEX_WORKER_ROLE="$(trim_env "${CODEX_WORKER_ROLE:-}")"
-  if [[ -n "$ROLE" ]]; then
-    [[ -z "$ROLE_ACTION" ]] || role_error "--role is only valid for a run"
-    validate_role "$ROLE"
-    ROLE_SOURCE=cli
-  elif [[ "$MODE" == resume && -n "$SESSION_ID" && -z "$ROLE_ACTION" ]]; then
-    restore_session_role
-  fi
-  if [[ -z "$ROLE" && -n "$CODEX_WORKER_ROLE" ]]; then
-    validate_role "$CODEX_WORKER_ROLE"
-    ROLE="$CODEX_WORKER_ROLE"
-    ROLE_SOURCE=env
-  fi
-  if [[ -n "$ROLE_ACTION" ]]; then
+  if [[ -n "$ROLE_ACTION" || ( "$RESET_REVIEW" -eq 1 && "$MODE" != review && "$STAGE" != review ) ]]; then
+    # Standalone reset exits here. Validate conflicting review flags before any management write.
+    prepare_review
     role_command
     exit 0
   fi
-  [[ -z "$ROLE_SCOPE" ]] || role_error "--scope requires a role operation"
-  if [[ -z "$ROLE" ]]; then
-    resolve_role_file
-    read_roles
-    resolve_disk_role "$LOOKUP_CWD"
-  fi
+  resolve_run_role
+  prepare_review
 
   CODEX_WORKER_SANDBOX="$(trim_env "${CODEX_WORKER_SANDBOX:-}")"
   if [[ -n "$CODEX_WORKER_SANDBOX" ]]; then
@@ -1411,4 +731,7 @@ main() {
 
 WRAPPER_PATH="$(resolve_final_path "${BASH_SOURCE[0]}")"
 source "${WRAPPER_PATH%/*}/review_state.sh"
+source "${WRAPPER_PATH%/*}/worker_prefs.sh"
+source "${WRAPPER_PATH%/*}/role_policy.sh"
+source "${WRAPPER_PATH%/*}/run_state.sh"
 main "$@"

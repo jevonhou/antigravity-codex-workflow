@@ -21,6 +21,7 @@ import {
   setRoleOnDisk,
   stopRun,
   swapRoleOnDisk,
+  UI_PREF_VALUES,
   upsertProjectPresetOnDisk,
   writePresets,
   writeUiPrefs,
@@ -151,16 +152,13 @@ function buildToolsList() {
     {
       name: 'codex_monitor_set_prefs',
       title: 'Update Codex Monitor UI preferences',
-      description: 'Persist monitor UI preferences such as display locale.',
+      description: 'Persist the display locale or default design director, or both.',
       inputSchema: {
         type: 'object',
-        properties: {
-          locale: {
-            type: 'string',
-            enum: ['en', 'zh'],
-          },
-        },
-        required: ['locale'],
+        properties: Object.fromEntries(Object.entries(UI_PREF_VALUES).map(
+          ([key, values]) => [key, { type: 'string', enum: values }],
+        )),
+        minProperties: 1,
         additionalProperties: false,
       },
       _meta: {
@@ -547,19 +545,20 @@ export function handleRequest(request, env = process.env) {
       }
 
       if (name === 'codex_monitor_set_prefs') {
-        const locale = typeof args.locale === 'string' ? args.locale : '';
-        if (locale !== 'en' && locale !== 'zh') {
+        try {
+          const prefs = writeUiPrefs(stateDir, args);
+          return ok({
+            content: [{ type: 'text', text: 'Updated monitor preferences.' }],
+            structuredContent: { prefs },
+          });
+        } catch (err) {
+          const message = err.code ? 'Check that the preferences folder is writable.' : err.message;
           return ok({
             isError: true,
-            content: [{ type: 'text', text: `Invalid locale: ${locale}` }],
-            structuredContent: { error: 'invalid_locale' },
+            content: [{ type: 'text', text: `Could not save monitor preferences. ${message}` }],
+            structuredContent: { error: 'invalid_prefs' },
           });
         }
-        const prefs = writeUiPrefs(stateDir, { locale });
-        return ok({
-          content: [{ type: 'text', text: `Monitor locale set to ${prefs.locale}.` }],
-          structuredContent: { prefs },
-        });
       }
 
       if (name === 'codex_monitor_get_role' || name === 'codex_monitor_set_role') {

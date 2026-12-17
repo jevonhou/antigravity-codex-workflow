@@ -8,6 +8,7 @@ Ownership follows the active collaboration profile in [roles.md](./roles.md) (re
 - **`swapped` (Codex leads frontend & UI design)**: Delegate **frontend/UI/visual architecture, components, layout polish, and design-system craft** to Codex (`--stage frontend`) while Antigravity owns backend/APIs, orchestration, and **real browser/desktop visual QA** on Codex's rendered output. Keep file ownership strictly disjoint when editing frontend and backend concurrently (or pass `--worktree`).
 - **`supervisor` (Section 4 — full delegation)**: Delegate **all** implementation milestones (frontend + backend + wiring + tests) to fresh Codex sessions while Antigravity retains architecture, contracts, diff review, and host/visual QA.
 - **`codex-lead` (Codex leads architecture/contracts/review)**: Antigravity writes frontend and backend implementation directly while using Codex strictly for read-only architectural proposals ([plan.md](./plan.md)) and independent read-only review ([review.md](./review.md)).
+- **`solo` (Antigravity Solo — zero Codex calls)**: Do not invoke `run_codex.sh` for implementation, planning, or review; Antigravity implements directly and delegates blind planning/review to fresh zero-context read-only subagents per [roles.md §1a](./roles.md#1a-solo-execution-matrix-zero-codex-calls).
 
 ## 1. Pre-Dispatch Checklist (Antigravity)
 

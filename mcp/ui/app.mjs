@@ -1,5 +1,17 @@
 import { App, applyDocumentTheme } from '@modelcontextprotocol/ext-apps';
 import { z } from 'zod';
+import {
+  ROLE_PROFILES,
+  DESIGN_DIRECTOR_MODES,
+  ROLE_PREFS_STRINGS,
+  normalizeDesignDirector,
+  getRoleMeta as resolveRoleMeta,
+  getDesignDirectorMeta,
+  resolveScopeRole as resolveScopeRoleWithDict,
+  buildRoleScopePopoverHtml,
+  buildRoleCardHtml,
+  buildRolesSheetHtml,
+} from './role-prefs.mjs';
 
 const ToggleAuxPaneResultSchema = z
   .object({
@@ -99,6 +111,7 @@ const STRINGS = {
     roleCodexLeadAgy: 'Full stack',
     roleCodexLeadCodex: 'Architecture',
     roleCodexLeadDesc: 'Antigravity writes all code; Codex leads architecture, contracts & review',
+    ...ROLE_PREFS_STRINGS.en,
     toastRoleUpdated: (name) => `${name} · applies to next run`,
     toastRoleCleared: (name) => `Project override cleared · inherits ${name}`,
     toastRoleConflict: 'Role changed elsewhere — synced latest state',
@@ -286,6 +299,7 @@ const STRINGS = {
     roleCodexLeadAgy: '全栈编码',
     roleCodexLeadCodex: '架构终审',
     roleCodexLeadDesc: 'Antigravity 全栈编码，Codex 负责架构提案、契约与终审',
+    ...ROLE_PREFS_STRINGS.zh,
     toastRoleUpdated: (name) => `${name} · 下一任务生效`,
     toastRoleCleared: (name) => `已清除项目覆写 · 现继承「${name}」`,
     toastRoleConflict: '其他面板刚改过角色，已自动同步最新状态',
@@ -393,13 +407,6 @@ function detectDefaultLocale(hostLocale) {
 
 const PRESET_STAGES = ['plan', 'frontend', 'backend', 'review', 'trim', 'imagegen'];
 const EFFORT_OPTIONS = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
-const ROLE_PROFILES = ['standard', 'swapped', 'supervisor', 'codex-lead'];
-const ROLE_SWAP_MAP = {
-  standard: 'swapped',
-  swapped: 'standard',
-  supervisor: 'codex-lead',
-  'codex-lead': 'supervisor',
-};
 
 const ICON_PATHS = {
   pulse: 'M1.4 13.3h4.25l2.72-7.65 3.92 12.6 3.1-8.3 2.3 3.35h4.91',
@@ -463,7 +470,7 @@ const state = {
   snapshot: {
     stateDir: '',
     updatedAt: '',
-    prefs: { locale: '' },
+    prefs: { locale: '', designDirector: 'auto' },
     activePresetCount: 0,
     role: {
       status: 'ok',
@@ -481,10 +488,14 @@ const state = {
     runs: [],
   },
   roleScope: '__global__',
+  pendingRoleProject: '',
+  pendingRolePreview: null,
   roleSaving: false,
   roleSaveEpoch: 0,
   roleMutationSeq: 0,
   roleSaveQueue: Promise.resolve(),
+  directorSaving: false,
+  directorSeq: 0,
   focusedRunId: null,
   filter: 'all', // 'all' | 'running' | 'finished'
   searchQuery: '',
@@ -1044,106 +1055,32 @@ function getRoleData() {
 }
 
 function reconcileRoleScope() {
-  if (state.roleScope === '__global__') return;
+  if (state.roleScope === '__global__') {
+    state.pendingRoleProject = '';
+    state.pendingRolePreview = null;
+    return;
+  }
   const roleData = getRoleData();
   const known = Array.isArray(roleData.knownProjects) ? roleData.knownProjects : [];
   const hasExplicit = Boolean(roleData.projects?.[state.roleScope]);
-  if (!hasExplicit && !known.some((p) => p.path === state.roleScope)) {
-    state.roleScope = '__global__';
+  if (hasExplicit || known.some((p) => p.path === state.roleScope)) {
+    if (state.pendingRoleProject === state.roleScope) {
+      state.pendingRoleProject = '';
+      state.pendingRolePreview = null;
+    }
+    return;
   }
+  if (state.pendingRoleProject && state.roleScope === state.pendingRoleProject) return;
+  state.roleScope = '__global__';
+  state.pendingRolePreview = null;
 }
 
 function getRoleMeta(profile, dict = t()) {
-  if (profile === 'swapped') {
-    return {
-      name: dict.roleSwappedName,
-      agy: dict.roleSwappedAgy,
-      codex: dict.roleSwappedCodex,
-      desc: dict.roleSwappedDesc,
-    };
-  }
-  if (profile === 'supervisor') {
-    return {
-      name: dict.roleSupervisorName,
-      agy: dict.roleSupervisorAgy,
-      codex: dict.roleSupervisorCodex,
-      desc: dict.roleSupervisorDesc,
-    };
-  }
-  if (profile === 'codex-lead') {
-    return {
-      name: dict.roleCodexLeadName,
-      agy: dict.roleCodexLeadAgy,
-      codex: dict.roleCodexLeadCodex,
-      desc: dict.roleCodexLeadDesc,
-    };
-  }
-  return {
-    name: dict.roleStandardName,
-    agy: dict.roleStandardAgy,
-    codex: dict.roleStandardCodex,
-    desc: dict.roleStandardDesc,
-  };
+  return resolveRoleMeta(profile, dict);
 }
 
 function resolveScopeRole(roleData, scope) {
-  const status = roleData.status || 'ok';
-  const errorMessage = roleData.errorMessage || '';
-  const globalRole = ROLE_PROFILES.includes(roleData.global) ? roleData.global : 'standard';
-  const envOverride = ROLE_PROFILES.includes(roleData.envOverride) ? roleData.envOverride : '';
-  const isGlobal = scope === '__global__';
-  const known = Array.isArray(roleData.knownProjects) ? roleData.knownProjects : [];
-  const projEntry = !isGlobal ? known.find((p) => p.path === scope) : null;
-  const exactOverride = !isGlobal ? roleData.projects?.[scope] || projEntry?.role || '' : '';
-
-  const persistedProfile = isGlobal
-    ? globalRole
-    : ROLE_PROFILES.includes(projEntry?.persistedProfile)
-      ? projEntry.persistedProfile
-      : ROLE_PROFILES.includes(exactOverride)
-        ? exactOverride
-        : globalRole;
-  const swapTarget = isGlobal
-    ? ROLE_PROFILES.includes(roleData.globalSwapTarget)
-      ? roleData.globalSwapTarget
-      : ROLE_SWAP_MAP[globalRole] || 'swapped'
-    : ROLE_PROFILES.includes(projEntry?.swapTarget)
-      ? projEntry.swapTarget
-      : ROLE_SWAP_MAP[persistedProfile] || 'swapped';
-  const effectiveProfile = envOverride
-    ? envOverride
-    : isGlobal
-      ? persistedProfile
-      : ROLE_PROFILES.includes(projEntry?.effectiveProfile)
-        ? projEntry.effectiveProfile
-        : persistedProfile;
-  const scopeLabel = isGlobal
-    ? t().roleGlobal
-    : projEntry?.label || scope.split('/').filter(Boolean).pop() || scope;
-
-  const persistedSource = isGlobal
-    ? 'global'
-    : typeof projEntry?.persistedSource === 'string' && projEntry.persistedSource
-      ? projEntry.persistedSource
-      : exactOverride
-        ? 'project'
-        : 'global';
-
-  return {
-    roleData,
-    status,
-    errorMessage,
-    isGlobal,
-    globalRole,
-    envOverride,
-    projectOverride: exactOverride,
-    persistedProfile,
-    persistedSource,
-    swapTarget,
-    activeProfile: effectiveProfile,
-    scopeLabel,
-    knownProjects: known,
-  };
+  return resolveScopeRoleWithDict(roleData, scope, t(), state.pendingRolePreview);
 }
 
 function getCurrentRoleContext() {
@@ -1296,6 +1233,11 @@ function computeRenderFingerprint() {
       scope: state.roleScope,
       saving: state.roleSaving,
     },
+    prefs: {
+      designDirector: normalizeDesignDirector(state.snapshot.prefs?.designDirector),
+      directorSaving: state.directorSaving,
+      storageAvailable: Boolean(state.snapshot.stateDir),
+    },
     counts: state.snapshot.counts,
     runs: (state.snapshot.runs || []).map((r) => ({
       id: r.runId,
@@ -1342,7 +1284,10 @@ function sameStringList(a, b) {
   return true;
 }
 
-function applyIncomingSnapshot(incoming, { reqRoleSeq = state.roleMutationSeq } = {}) {
+function applyIncomingSnapshot(
+  incoming,
+  { reqRoleSeq = state.roleMutationSeq, reqDirectorSeq = state.directorSeq } = {},
+) {
   const curRole = state.snapshot.role;
   const nextRole = incoming.role;
   const keepNewerLocalRole =
@@ -1355,7 +1300,20 @@ function applyIncomingSnapshot(incoming, { reqRoleSeq = state.roleMutationSeq } 
       Number.isInteger(curRole.revision) &&
       Number.isInteger(nextRole.revision) &&
       nextRole.revision < curRole.revision);
-  state.snapshot = keepNewerLocalRole ? { ...incoming, role: curRole } : incoming;
+  const keepLocalDirector = state.directorSaving || reqDirectorSeq !== state.directorSeq;
+  const mergedPrefs = keepLocalDirector
+    ? {
+        ...(incoming.prefs || {}),
+        designDirector: normalizeDesignDirector(state.snapshot.prefs?.designDirector),
+      }
+    : {
+        ...(incoming.prefs || {}),
+        designDirector: normalizeDesignDirector(incoming.prefs?.designDirector),
+      };
+  state.snapshot = {
+    ...(keepNewerLocalRole ? { ...incoming, role: curRole } : incoming),
+    prefs: mergedPrefs,
+  };
   reconcileRoleScope();
   if (
     state.sheet?.kind === 'roles' &&
@@ -1372,6 +1330,7 @@ async function fetchSnapshot({ fromPoll = false } = {}) {
   state.inFlight = true;
   const reqLocaleSeq = state.localeSeq;
   const reqRoleSeq = state.roleMutationSeq;
+  const reqDirectorSeq = state.directorSeq;
   try {
     const listRes = await app.callServerTool({
       name: 'codex_monitor_list_runs',
@@ -1382,7 +1341,7 @@ async function fetchSnapshot({ fromPoll = false } = {}) {
       const msg = listRes.content?.[0]?.text || 'Failed to load runs';
       if (!state.hasInitialData) state.error = msg;
     } else if (listRes?.structuredContent?.runs) {
-      applyIncomingSnapshot(listRes.structuredContent, { reqRoleSeq });
+      applyIncomingSnapshot(listRes.structuredContent, { reqRoleSeq, reqDirectorSeq });
       state.hasInitialData = true;
       if (!state.localeSaving && reqLocaleSeq === state.localeSeq) {
         applySnapshotLocale(state.snapshot);
@@ -1766,6 +1725,16 @@ function enqueueRoleMutation(
         if (sc?.role) {
           state.roleMutationSeq += 1;
           state.snapshot = { ...state.snapshot, role: sc.role };
+          const canonicalPath = capturedScope !== '__global__' && typeof sc.role.targetPath === 'string' && sc.role.targetPath
+            ? sc.role.targetPath
+            : '';
+          if (canonicalPath) {
+            if (state.roleScope === capturedScope) state.roleScope = canonicalPath;
+            if (state.pendingRoleProject === capturedScope || state.pendingRoleProject === canonicalPath) {
+              state.pendingRoleProject = '';
+              state.pendingRolePreview = null;
+            }
+          }
           reconcileRoleScope();
         }
         if (sc?.conflict) {
@@ -1774,7 +1743,8 @@ function enqueueRoleMutation(
           return;
         }
         if (res?.isError) throw new Error(sc?.message || res.content?.[0]?.text || 'error');
-        const savedCtx = resolveScopeRole(getRoleData(), capturedScope);
+        const resolvedScope = capturedScope !== '__global__' && sc?.role?.targetPath ? sc.role.targetPath : capturedScope;
+        const savedCtx = resolveScopeRole(getRoleData(), resolvedScope);
         const serverPersisted =
           capturedScope !== '__global__' && ROLE_PROFILES.includes(sc?.role?.targetPersisted?.profile)
             ? sc.role.targetPersisted.profile
@@ -1865,6 +1835,83 @@ async function handleClearFinished() {
     showToast(t().toastClearFailed(err instanceof Error ? err.message : String(err)));
   }
   render({ force: true });
+}
+
+async function handleSelectDesignDirector(nextMode) {
+  if (!DESIGN_DIRECTOR_MODES.includes(nextMode) || state.directorSaving) return;
+  const current = normalizeDesignDirector(state.snapshot.prefs?.designDirector);
+  if (nextMode === current) return;
+  if (!state.snapshot.stateDir) {
+    showToast(t().directorDisabledHint);
+    return;
+  }
+  const mySeq = ++state.directorSeq;
+  state.directorSaving = true;
+  render({ force: true });
+  try {
+    const res = await app.callServerTool({
+      name: 'codex_monitor_set_prefs',
+      arguments: { designDirector: nextMode },
+    });
+    const saved = res?.structuredContent?.prefs;
+    if (res?.isError || !saved || normalizeDesignDirector(saved.designDirector) !== nextMode) {
+      throw new Error(res?.structuredContent?.message || res?.content?.[0]?.text || 'error');
+    }
+    state.directorSeq += 1;
+    state.snapshot = {
+      ...state.snapshot,
+      prefs: { ...(state.snapshot.prefs || {}), ...saved },
+    };
+    showToast(t().toastDirectorUpdated(getDesignDirectorMeta(nextMode, t()).name));
+  } catch (err) {
+    showToast(t().toastDirectorFailed(err instanceof Error ? err.message : String(err)));
+  } finally {
+    state.directorSaving = false;
+    render({ force: true });
+  }
+}
+
+async function handleAddRoleProject(rawPath) {
+  const trimmed = String(rawPath || '').trim();
+  const normalized = trimmed === '/' ? '/' : trimmed.replace(/\/+$/, '');
+  if (!normalized.startsWith('/') || /[\x00-\x1f\x7f]/.test(normalized)) {
+    showToast(t().roleInvalidPath);
+    document.querySelector('#input-role-project-path')?.focus();
+    return;
+  }
+  let canonical = normalized;
+  let preview = null;
+  try {
+    const res = await app.callServerTool({
+      name: 'codex_monitor_get_role',
+      arguments: { cwd: normalized },
+    });
+    if (res?.isError) {
+      throw new Error(res?.structuredContent?.message || res?.content?.[0]?.text || t().roleInvalidPath);
+    }
+    const roleSnap = res?.structuredContent;
+    if (roleSnap) {
+      state.roleMutationSeq += 1;
+      state.snapshot = { ...state.snapshot, role: roleSnap };
+      if (typeof roleSnap.targetPath === 'string' && roleSnap.targetPath) canonical = roleSnap.targetPath;
+      if (roleSnap.targetPersisted?.profile) {
+        preview = {
+          path: canonical,
+          profile: roleSnap.targetPersisted.profile,
+          source: roleSnap.targetPersisted.source || 'global',
+        };
+      }
+    }
+  } catch (err) {
+    showToast(t().toastRoleFailed(err instanceof Error ? err.message : String(err)));
+    document.querySelector('#input-role-project-path')?.focus();
+    return;
+  }
+  state.pendingRoleProject = canonical;
+  state.pendingRolePreview = preview;
+  state.roleScope = canonical;
+  reconcileRoleScope();
+  openRolesSheet();
 }
 
 async function handleToggleLocale() {
@@ -2115,65 +2162,16 @@ function renderRoleCard(dict) {
   const el = document.getElementById('roles');
   if (!el) return;
   const ctx = getCurrentRoleContext();
-
-  if (ctx.status === 'disabled' || ctx.status === 'error') {
-    const note = ctx.status === 'disabled' ? dict.roleDisabledHint : dict.roleErrorHint(ctx.errorMessage);
-    const meta = getRoleMeta(ctx.activeProfile, dict);
-    el.className = 'is-unavailable';
-    const html = `
-      <div class="between role-top-row">
-        <span class="role-name flex">${escapeHtml(meta.name)}</span>
-        ${ctx.envOverride ? `<span class="env-chip">${escapeHtml(dict.roleEnvBadge(meta.name))}</span>` : ''}
-      </div>
-      <p class="role-note-line">${escapeHtml(note)}</p>
-    `;
-    setHtmlIfChanged(el, 'roles', html);
-    return;
-  }
-
-  el.className = '';
-  const meta = getRoleMeta(ctx.activeProfile, dict);
-  const swapMeta = getRoleMeta(ctx.swapTarget, dict);
-  const scopeClass = !ctx.isGlobal && ctx.projectOverride ? ' is-project' : '';
-
-  const html = `
-    <div class="between role-top-row">
-      <button type="button" class="role-name" id="btn-role-menu" ${state.roleSaving ? 'disabled' : ''} title="${escapeHtml(meta.desc)}">
-        <span class="ellipsis">${escapeHtml(meta.name)}</span>
-        ${icon('down', 13, 2)}
-      </button>
-      <button type="button" class="scope${scopeClass}" id="btn-role-scope" ${state.roleSaving ? 'disabled' : ''} aria-haspopup="menu" title="${escapeHtml(ctx.isGlobal ? dict.roleGlobal : state.roleScope)}">
-        ${icon(ctx.isGlobal ? 'globe' : 'folder', 14)}
-        <span class="ellipsis">${escapeHtml(ctx.scopeLabel)}</span>
-        ${icon('down', 12)}
-      </button>
-    </div>
-    ${
-      ctx.envOverride
-        ? `<div class="env-chip ellipsis" title="${escapeHtml(dict.roleEnvMenuNote(meta.name))}">${escapeHtml(dict.roleEnvBadge(meta.name))}</div>`
-        : ''
-    }
-    <div class="pair">
-      <div class="worker">
-        <span class="worker-icon">${icon('agy', 23)}</span>
-        <div>
-          <span>Antigravity</span>
-          <small>${escapeHtml(meta.agy)}</small>
-        </div>
-      </div>
-      <button type="button" class="circle" id="btn-role-swap" ${state.roleSaving ? 'disabled' : ''} title="${escapeHtml(dict.roleSwapTitle(swapMeta.name))}" aria-label="${escapeHtml(dict.roleSwapTitle(swapMeta.name))}">
-        ${icon('swap', 16)}
-      </button>
-      <div class="worker">
-        <div>
-          <span>Codex</span>
-          <small>${escapeHtml(meta.codex)}</small>
-        </div>
-        <span class="worker-icon">${icon('codex', 21)}</span>
-      </div>
-    </div>
-  `;
-  setHtmlIfChanged(el, 'roles', html);
+  const rendered = buildRoleCardHtml({
+    ctx,
+    dict,
+    roleScope: state.roleScope,
+    roleSaving: state.roleSaving,
+    icon,
+    escapeHtml,
+  });
+  el.className = rendered.unavailable ? 'is-unavailable' : '';
+  setHtmlIfChanged(el, 'roles', rendered.html);
 }
 
 function renderListRail(dict) {
@@ -2350,13 +2348,12 @@ function renderDetailBoard(dict, { fromPoll = false } = {}) {
   const fallback = (state.snapshot.runs || []).find((r) => r.runId === state.selectedRunId);
   const run = detail || fallback;
 
+  const ctxName = run?.groupTitle || run?.projectName || '';
+  const ctxIcon = run?.groupKind === 'conversation' || run?.conversationTitle ? 'chat' : 'folder';
   setHtmlIfChanged(
     rail,
     'rail',
-    `
-    <button type="button" class="return" id="btn-back">${icon('left', 15)}<span>${escapeHtml(dict.backRuns)}</span></button>
-    <span class="mute small ellipsis">${escapeHtml(run?.groupTitle || run?.projectName || '')}</span>
-  `,
+    `<button type="button" class="return" id="btn-back">${icon('left', 15)}<span>${escapeHtml(dict.backRuns)}</span></button>${ctxName ? `<span class="detail-context-chip" title="${escapeHtml(ctxName)}">${icon(ctxIcon, 13)}<span class="ellipsis">${escapeHtml(ctxName)}</span></span>` : ''}`,
   );
 
   if (!detail) {
@@ -2548,9 +2545,13 @@ function renderDetailBoard(dict, { fromPoll = false } = {}) {
 
 /* ---------- Custom Frosted Popovers & Codex-Style Effort Slider Helpers ---------- */
 
+let activePopoverAnchor = null;
+
 function closePopover() {
   const root = document.getElementById('popover-root');
   if (root) root.innerHTML = '';
+  if (activePopoverAnchor) activePopoverAnchor.setAttribute('aria-expanded', 'false');
+  activePopoverAnchor = null;
   state.popoverOpen = false;
 }
 
@@ -2559,60 +2560,42 @@ function openPopover(anchorEl, itemsHtml, { align = 'left' } = {}) {
   if (!root || !anchorEl) return;
   closePopover();
   state.popoverOpen = true;
-  root.innerHTML = `
-    <div class="popover-backdrop" id="popover-backdrop"></div>
-    <div class="popover-menu" id="popover-menu" role="menu">${itemsHtml}</div>
-  `;
+  activePopoverAnchor = anchorEl;
+  anchorEl.setAttribute('aria-expanded', 'true');
+  root.innerHTML = `<div class="popover-backdrop" id="popover-backdrop"></div><div class="popover-menu" id="popover-menu" role="menu"><div class="popover-scroll">${itemsHtml}</div></div>`;
   const menu = document.getElementById('popover-menu');
-  if (!menu) return;
+  const scrollEl = menu?.querySelector('.popover-scroll');
+  if (!menu || !scrollEl) return;
   const rect = anchorEl.getBoundingClientRect();
   menu.style.minWidth = `${Math.max(204, Math.min(296, Math.round(rect.width)))}px`;
   const mw = menu.offsetWidth || 224;
   const mh = menu.offsetHeight || 200;
   const pad = 12;
+  const gap = 8;
   let left = align === 'right' ? rect.right - mw : rect.left;
   if (align !== 'right' && left + mw > window.innerWidth - pad) left = Math.max(pad, rect.right - mw);
   left = Math.max(pad, Math.min(left, window.innerWidth - mw - pad));
-  const spaceBelow = window.innerHeight - rect.bottom - pad - 6;
-  const spaceAbove = rect.top - pad - 6;
+  const spaceBelow = window.innerHeight - rect.bottom - pad - gap;
+  const spaceAbove = rect.top - pad - gap;
   const openUp = spaceBelow < Math.min(mh, 380) && spaceAbove > spaceBelow;
   const availH = Math.max(120, Math.min(380, Math.floor(openUp ? spaceAbove : spaceBelow)));
-  menu.style.maxHeight = `${availH}px`;
+  scrollEl.style.maxHeight = `${Math.max(110, availH - 10)}px`;
   const finalH = menu.offsetHeight || availH;
-  let top = openUp ? rect.top - finalH - 6 : rect.bottom + 6;
-  top = Math.max(pad, Math.min(top, window.innerHeight - finalH - pad));
+  const top = Math.max(pad, Math.min(openUp ? rect.top - finalH - gap : rect.bottom + gap, window.innerHeight - finalH - pad));
   menu.style.left = `${Math.round(left)}px`;
   menu.style.top = `${Math.round(top)}px`;
 }
 
 function openRoleScopePopover(anchorEl) {
-  const dict = t();
-  const roleData = getRoleData();
   const activeScope = state.sheet?.kind === 'roles' ? (state.sheet.scope || state.roleScope) : state.roleScope;
-  const ctx = resolveScopeRole(roleData, activeScope);
-  const known = ctx.knownProjects || [];
-  const items = [
-    `<button type="button" class="popover-item${ctx.isGlobal ? ' is-picked' : ''}" data-pick-role-scope="__global__" role="menuitem">
-      ${icon('globe', 15)}
-      <span><span class="ellipsis">${escapeHtml(dict.roleGlobal)}</span><small class="ellipsis">${escapeHtml(getRoleMeta(ctx.globalRole, dict).name)}</small></span>
-      ${ctx.isGlobal ? icon('check', 16, 2.3) : ''}
-    </button>`,
-    ...known.map((p) => {
-      const picked = activeScope === p.path;
-      const label = p.label || p.path.split('/').filter(Boolean).pop() || p.path;
-      const itemCtx = resolveScopeRole(roleData, p.path);
-      const sub = p.role
-        ? getRoleMeta(p.role, dict).name
-        : String(itemCtx.persistedSource || '').startsWith('project')
-          ? dict.roleInheritParent(getRoleMeta(itemCtx.persistedProfile, dict).name)
-          : dict.roleInheritShort;
-      return `<button type="button" class="popover-item${picked ? ' is-picked' : ''}" data-pick-role-scope="${escapeHtml(p.path)}" title="${escapeHtml(p.path)}" role="menuitem">
-        ${icon('folder', 15)}
-        <span><span class="ellipsis">${escapeHtml(label)}</span><small class="ellipsis">${escapeHtml(sub)}</small></span>
-        ${picked ? icon('check', 16, 2.3) : ''}
-      </button>`;
-    }),
-  ].join('');
+  const items = buildRoleScopePopoverHtml({
+    roleData: getRoleData(),
+    activeScope,
+    dict: t(),
+    pendingPreview: state.pendingRolePreview,
+    icon,
+    escapeHtml,
+  });
   openPopover(anchorEl, items, { align: 'right' });
 }
 
@@ -2741,34 +2724,26 @@ function renderSheet(dict) {
     const boundScope = s.scope || state.roleScope;
     const ctx = resolveScopeRole(roleData, boundScope);
     title = dict.roleTitle;
-    const envNotice = ctx.envOverride
-      ? `<div class="env-banner">${escapeHtml(dict.roleEnvMenuNote(getRoleMeta(ctx.envOverride, dict).name))}</div>`
-      : '';
-    const choices = ROLE_PROFILES.map((profile) => {
-      const meta = getRoleMeta(profile, dict);
-      const selected = ctx.persistedProfile === profile && (ctx.isGlobal || Boolean(ctx.projectOverride));
-      return `<button type="button" class="choice${selected ? ' picked' : ''}" data-pick-role="${profile}" aria-pressed="${selected}">
-        <span>${escapeHtml(meta.name)}<small>Antigravity ${escapeHtml(meta.agy)} · Codex ${escapeHtml(meta.codex)}</small></span>
-        ${selected ? icon('check', 18, 2.3) : ''}
-      </button>`;
-    }).join('');
+    body = buildRolesSheetHtml({
+      ctx,
+      dict,
+      designDirector: state.snapshot.prefs?.designDirector,
+      directorSaving: state.directorSaving,
+      storageAvailable: Boolean(state.snapshot.stateDir),
+      roleSaving: state.roleSaving,
+      icon,
+      escapeHtml,
+    });
+  } else if (s.kind === 'addRoleProject') {
+    title = dict.roleAddProjectTitle;
+    sizeCls = 'short';
+    backKind = 'roles';
     body = `
-      ${envNotice}
-      <div class="between scope-label">
-        <span>${escapeHtml(dict.presetsScope)}</span>
-        <button type="button" class="soft" id="btn-sheet-role-scope" aria-haspopup="menu">
-          ${icon(ctx.isGlobal ? 'globe' : 'folder', 14)}
-          <span class="ellipsis">${escapeHtml(ctx.scopeLabel)}</span>
-          ${icon('down', 12)}
-        </button>
-      </div>
-      ${choices}
-      ${
-        !ctx.isGlobal && ctx.projectOverride
-          ? `<button type="button" class="link" id="btn-role-clear-project">${escapeHtml(dict.roleClearProject)}</button>`
-          : ''
-      }
-      <p class="note">${escapeHtml(dict.roleNextTaskHint)}</p>
+      <p class="note" style="margin-top:0;">${escapeHtml(dict.roleAddProjectHint)}</p>
+      <form class="sheet-form" id="form-add-role-project">
+        <input type="text" id="input-role-project-path" required autocomplete="off" placeholder="${escapeHtml(dict.presetsPathPlaceholder)}" aria-label="${escapeHtml(dict.presetsPathPlaceholder)}" />
+        <button type="submit" class="primary">${escapeHtml(dict.presetsAddBtn)}</button>
+      </form>
     `;
   } else if (s.kind === 'more') {
     const groups = groupRuns(getMatchingRuns());
@@ -2865,7 +2840,7 @@ function renderSheet(dict) {
                 }
               </div>
             </div>
-            <button type="button" class="model-trigger${cur.model ? ' is-set' : ''}" data-open-model-popover="${stage}" title="${escapeHtml(modelText)}" aria-haspopup="menu">
+            <button type="button" class="model-trigger${cur.model ? ' is-set' : ''}" data-open-model-popover="${stage}" title="${escapeHtml(modelText)}" aria-haspopup="menu" aria-expanded="false">
               <span class="model-trigger-k">${escapeHtml(dict.presetsModelCol)}</span>
               <span class="model-trigger-v ellipsis">${escapeHtml(modelText)}</span>
               ${icon('down', 12, 2)}
@@ -2894,7 +2869,7 @@ function renderSheet(dict) {
 
       body = `
         <div class="between presetScope">
-          <button type="button" class="scope-trigger" id="btn-preset-scope-popover" title="${escapeHtml(isGlobal ? dict.presetsGlobal : state.presetScope)}" aria-haspopup="menu">
+          <button type="button" class="scope-trigger" id="btn-preset-scope-popover" title="${escapeHtml(isGlobal ? dict.presetsGlobal : state.presetScope)}" aria-haspopup="menu" aria-expanded="false">
             ${icon(isGlobal ? 'globe' : 'folder', 15)}
             <span class="ellipsis">${escapeHtml(currentScopeLabel)}</span>
             ${icon('down', 13)}
@@ -3029,6 +3004,7 @@ function renderSheet(dict) {
 
   if (kindChanged) {
     if (s.kind === 'addProject') root.querySelector('#input-project-path')?.focus();
+    if (s.kind === 'addRoleProject') root.querySelector('#input-role-project-path')?.focus();
     if (s.kind === 'customModel') root.querySelector('#input-custom-model')?.focus();
   }
 }
@@ -3136,6 +3112,12 @@ document.addEventListener('click', (ev) => {
   if (id === 'btn-role-menu') return openRolesSheet();
   if (id === 'btn-role-scope' || id === 'btn-sheet-role-scope') {
     return openRoleScopePopover(btn);
+  }
+  if (id === 'btn-role-add-project' || btn.hasAttribute('data-add-role-project')) {
+    closePopover();
+    state.sheet = { kind: 'addRoleProject' };
+    render({ force: true });
+    return;
   }
   if (id === 'btn-role-clear-project') {
     if (state.sheet?.kind !== 'roles') return;
@@ -3285,10 +3267,19 @@ document.addEventListener('click', (ev) => {
     }
     return;
   }
+  if (btn.hasAttribute('data-pick-director')) {
+    const mode = btn.getAttribute('data-pick-director');
+    if (mode && DESIGN_DIRECTOR_MODES.includes(mode)) handleSelectDesignDirector(mode);
+    return;
+  }
   if (btn.hasAttribute('data-pick-role-scope')) {
     const nextScope = btn.getAttribute('data-pick-role-scope') || '__global__';
     closePopover();
     state.roleScope = nextScope;
+    if (nextScope === '__global__' || nextScope !== state.pendingRoleProject) {
+      state.pendingRoleProject = '';
+      state.pendingRolePreview = null;
+    }
     if (state.sheet?.kind === 'roles') return openRolesSheet();
     render({ force: true });
     return;
@@ -3434,6 +3425,9 @@ document.addEventListener('submit', (ev) => {
   if (form.id === 'form-add-project') {
     const input = form.querySelector('#input-project-path');
     if (input) addProjectPreset(input.value);
+  } else if (form.id === 'form-add-role-project') {
+    const input = form.querySelector('#input-role-project-path');
+    if (input) handleAddRoleProject(input.value);
   } else if (form.id === 'form-custom-model') {
     const stage = form.getAttribute('data-custom-stage');
     const input = form.querySelector('#input-custom-model');

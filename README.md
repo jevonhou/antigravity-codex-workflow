@@ -11,7 +11,7 @@
 </p>
 
 <p>
-  <sub>SEP-1865 MCP App &nbsp;·&nbsp; 4 Switchable Roles &nbsp;·&nbsp; Zero Runtime Deps &nbsp;·&nbsp; Zero Global Injection &nbsp;·&nbsp; MIT</sub>
+  <sub>SEP-1865 MCP App &nbsp;·&nbsp; 5 Switchable Roles &nbsp;·&nbsp; Zero Runtime Deps &nbsp;·&nbsp; Zero Global Injection &nbsp;·&nbsp; MIT</sub>
 </p>
 
 <br />
@@ -133,7 +133,7 @@ fi
 mkdir -p "$(dirname "$TARGET")" && cp -R skills/codex-worker "$TARGET"
 ```
 
-Once installed as a plugin, open **Codex Monitor** anytime from Antigravity's left sidebar (full-page) or the right side-pane `+` menu (100% compliant SEP-1865 MCP App — no CDP injection, no client restarts, and never reads Google/Codex account credentials or Keychain items). You can view live runs grouped by conversation/project, **one-click swap collaboration roles** (`standard ↔ swapped`, `supervisor ↔ codex-lead`, globally or per project), stop active runs safely with confirmation, switch EN/ZH UI locale, and configure global or per-project model & effort presets per stage (`plan` / `frontend` / `backend` / `review` / `trim` / `imagegen`). Set `CODEX_WORKER_STATE_DIR=off` if you prefer to disable local run-state files.
+Once installed as a plugin, open **Codex Monitor** anytime from Antigravity's left sidebar (full-page) or the right side-pane `+` menu (100% compliant SEP-1865 MCP App — no CDP injection, no client restarts, and never reads Google/Codex account credentials or Keychain items). You can view live runs grouped by conversation/project, **switch across 5 collaboration roles** (`standard ↔ swapped`, `supervisor ↔ codex-lead`, and Codex-free `solo → standard`, globally or per project), choose a **manual-only default Design Director preference** (`auto` / `codex` / `antigravity` / `subagent`), stop active runs safely with confirmation, switch EN/ZH UI locale, and configure global or per-project model & effort presets per stage (`plan` / `frontend` / `backend` / `review` / `trim` / `imagegen`). Set `CODEX_WORKER_STATE_DIR=off` if you prefer to disable local run-state files.
 
 </details>
 
@@ -152,7 +152,7 @@ Open **Codex Monitor** anytime from Antigravity's left sidebar or right auxiliar
 </p>
 
 - **Per-Stage Model & Effort Presets**: Tune `plan`, `frontend`, `backend`, `review`, `trim`, and `imagegen` independently (globally or per project) with tactile effort sliders and one-click stage reset.
-- **One-Click Role Switching (`⇄`)**: Toggle `standard ↔ swapped` or `supervisor ↔ codex-lead` globally or per project — persisted cleanly in `roles.v1.tsv` for both Bash and Node.
+- **One-Click Role Switching (`⇄`) & Manual Design Director Preference**: Switch globally or per project across 5 profiles (`standard ↔ swapped`, `supervisor ↔ codex-lead`, and zero-Codex `solo → standard` in `roles.v1.tsv`), plus set a global manual-only default Design Director (`auto` / `codex` / `antigravity` / `subagent` in `ui-prefs.json`).
 - **Structured Run Inspector**: Browse live commands, touched files, GFM Markdown reports (with clickable local file links and 1-click copy), and bounded raw log tails.
 - **Offline & Zero-Injection**: Single-file offline bundle (`~1.0 MiB`), zero external CDNs, zero runtime `npm` deps, light/dark + EN/ZH auto-sync, and never reads account credentials or Keychain.
 
@@ -172,7 +172,7 @@ Open **Codex Monitor** anytime from Antigravity's left sidebar or right auxiliar
 | :-: | :--- | :--- | :--- |
 | **01** | **Zero-Noise Wrapper (`run_codex.sh`)** | Mechanically strips MCP/hook spam, prints only `-o` output, validates strict UUID on `resume`, wraps execution in `main "$@"` (immune to mid-run script updates), blocks nested re-entry (`CODEX_WORKER_ACTIVE=1`), supports `--worktree`, and terminates the entire child process group (`TERM` → bounded `KILL`) before snapshotting dirty files. | [`run_codex.sh`](./skills/codex-worker/scripts/run_codex.sh) |
 | **02** | **Two-Track Planning (Blind + Draft Review)** | Uses strict **blind planning** (raw user goal + repo pointers only, zero draft or artificial constraints, max 1 critique round) for major/irreversible architecture, and lightweight **natural draft review** (Antigravity draft → open-ended read-only Codex review) for routine medium features. | [`plan.md`](./skills/codex-worker/references/plan.md) |
-| **03** | **One-Click Switchable Roles (`roles.md`)** | Switch roles anytime via Codex Monitor (`⇄`) or `run_codex.sh --swap-role` across 4 symmetric profiles: `standard` (AGY FE × Codex BE), `swapped` (Codex FE/UI × AGY BE), `supervisor` (Codex full-stack × AGY QA), and `codex-lead` (AGY full-stack × Codex architect/review) — stored independently in `roles.v1.tsv` (pure Bash 3.2 + Node). | [`roles.md`](./skills/codex-worker/references/roles.md) |
+| **03** | **One-Click Switchable Roles (`roles.md`)** | Switch roles anytime via Codex Monitor (`⇄`) or `run_codex.sh --swap-role` across 5 profiles: `standard` (AGY FE × Codex BE), `swapped` (Codex FE/UI × AGY BE), `supervisor` (Codex full-stack × AGY QA), `codex-lead` (AGY full-stack × Codex architect/review), and `solo` (AGY full-stack + fresh subagent planning/review with `run_codex.sh` mechanical zero-Codex guard) — stored in `roles.v1.tsv` (pure Bash 3.2 + Node). | [`roles.md`](./skills/codex-worker/references/roles.md) |
 | **04** | **Anti-Over-Defense & Test Budget** | Enforces single-boundary validation, zero speculative abstractions, and proportional high-signal tests (`smoke-only` vs `high-signal`), backed by mandatory `git diff --stat` checks and `resume` trim passes. | [`backend.md`](./skills/codex-worker/references/backend.md) |
 | **05** | **L0–L3 Review + Two-Speed Sign-Off** | Applies the `review.md` §1 L0 skip matrix, keeps multi-turn local UI/presentation polish fast with one consolidated closeout review while immediately gating all other non-L0 edits (frontend business/domain logic, backend/contracts/concurrency/scripts, standalone turns), grounds audits in static source reading + existing tests, scales effort to risk (`L1/R2 high`, `L2 R1 xhigh`, high-risk `L2 max`, approval-gated `L3`), keeps pre-existing `HEAD` edge cases as non-blocking `P2`, and binds a fresh read-only `0 P0/P1` sign-off to the exact commit snapshot or push range (hard-capped at 2 rounds). | [`review.md`](./skills/codex-worker/references/review.md) |
 | **06** | **Unified Batched `imagegen`** | Locks a shared visual brief (style, aspect ratios, and text negative space) upfront, batches all raster creation through one Codex `imagegen` call straight into target directories, and inspects every asset before wiring it into code. | [`imagegen.md`](./skills/codex-worker/references/imagegen.md) |
@@ -288,7 +288,7 @@ antigravity-codex-workflow/
 │   ├── store.mjs                      # Local run-state & liveness store
 │   ├── log-parser.mjs                 # Bounded real-time Codex CLI log parser
 │   ├── app.html                       # Self-contained monitor UI bundle (~1.0 MiB, < 10 MiB)
-│   └── ui/                            # Source, 3D WebP assets & esbuild script for app.html
+│   └── ui/                            # Source (`app.mjs`, `role-prefs.{mjs,css}`), 3D WebP assets & esbuild script
 ├── skills/
 │   └── codex-worker/
 │       ├── SKILL.md
@@ -299,9 +299,14 @@ antigravity-codex-workflow/
 │       │   ├── review.md
 │       │   └── imagegen.md
 │       └── scripts/
-│           └── run_codex.sh
+│           ├── run_codex.sh
+│           ├── role_policy.sh
+│           ├── review_state.sh
+│           ├── run_state.sh
+│           └── worker_prefs.sh
 ├── tests/
 │   ├── run_codex.test.sh
+│   ├── run_codex_review.test.sh
 │   └── mcp_monitor.test.mjs
 ├── README.md
 ├── README.zh-CN.md
