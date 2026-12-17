@@ -6,7 +6,10 @@ import esbuild from 'esbuild';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const templatePath = path.join(__dirname, 'index.html');
-const extraCssPath = path.join(__dirname, 'role-prefs.css');
+const extraCssPaths = [
+  path.join(__dirname, 'role-prefs.css'),
+  path.join(__dirname, 'message-stream.css'),
+];
 const entryPath = path.join(__dirname, 'app.mjs');
 const activeAssetPath = path.join(__dirname, 'assets', 'pulse-active.webp');
 const idleAssetPath = path.join(__dirname, 'assets', 'pulse-idle.webp');
@@ -78,7 +81,10 @@ const activeImgUri = readWebpDataUri(activeAssetPath);
 const idleImgUri = readWebpDataUri(idleAssetPath);
 
 let template = fs.readFileSync(templatePath, 'utf8');
-const extraCss = fs.readFileSync(extraCssPath, 'utf8').trim();
+const extraCss = extraCssPaths
+  .map((p) => fs.readFileSync(p, 'utf8').trim())
+  .filter(Boolean)
+  .join('\n\n');
 const scriptPlaceholder = '<!-- INLINE_APP_SCRIPT -->';
 const extraCssPlaceholder = '/* INLINE_EXTRA_CSS */';
 const activePlaceholder = '__PULSE_ACTIVE_IMG__';
@@ -111,7 +117,15 @@ for (const token of [scriptPlaceholder, extraCssPlaceholder, activePlaceholder, 
 
 // Validate bundled JS parses cleanly before writing.
 new Function(safeJs);
-fs.writeFileSync(outPath, html, 'utf8');
-
-const kb = (Buffer.byteLength(html, 'utf8') / 1024).toFixed(1);
-console.log(`Built ${path.relative(process.cwd(), outPath)} (${kb} KB)`);
+if (process.argv.includes('--check')) {
+  const existing = fs.existsSync(outPath) ? fs.readFileSync(outPath, 'utf8') : '';
+  if (existing !== html) {
+    console.error(`${path.relative(process.cwd(), outPath)} is out of sync with mcp/ui/*; run npm run build:ui`);
+    process.exit(1);
+  }
+  console.log(`Verified ${path.relative(process.cwd(), outPath)} matches mcp/ui/*`);
+} else {
+  fs.writeFileSync(outPath, html, 'utf8');
+  const kb = (Buffer.byteLength(html, 'utf8') / 1024).toFixed(1);
+  console.log(`Built ${path.relative(process.cwd(), outPath)} (${kb} KB)`);
+}

@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { parseCodexLog, readBoundedFile, readReportFile } from './log-parser.mjs';
+import { clearRunRecords, readJsonRecord, readRunLogs } from './run-log-loader.mjs';
 
 const RUN_ID_RE = /^[A-Za-z0-9._-]+$/;
 const DEFAULT_LIMIT = 40;
@@ -540,6 +540,14 @@ function mutatePresets(stateDir, env, update) {
 
 // Hold the lock across the read and patch so concurrent edits to different fields survive.
 function updateJsonFile(file, label, getNext) {
+  return withJsonLock(file, label, publish => {
+    const next = getNext();
+    publish(next);
+    return next;
+  });
+}
+
+function withJsonLock(file, label, action) {
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
 
   const lock = `${file}.lock`;
@@ -577,11 +585,15 @@ function updateJsonFile(file, label, getNext) {
       try { fs.rmdirSync(lock); } catch {}
       Atomics.wait(retry, 0, 0, 10);
     }
-    const next = getNext();
-    fs.writeFileSync(staged, `${JSON.stringify(next, null, 2)}\n`, { encoding: 'utf8', flag: 'r+' });
-    fs.renameSync(staged, file);
-    return next;
+    // Keep the owner marker in place across publication and any subsequent removals.
+    return action(value => {
+      fs.writeFileSync(staged + '.tmp', `${JSON.stringify(value, null, 2)}\n`, { flag: 'wx', mode: 0o600 });
+      const now = new Date();
+      fs.utimesSync(staged, now, now); // Fails if another writer reclaimed this owner.
+      fs.renameSync(staged + '.tmp', file);
+    });
   } finally {
+    fs.rmSync(staged + '.tmp', { force: true });
     fs.rmSync(candidate, { recursive: true, force: true });
     fs.rmSync(staged, { force: true });
     try {
@@ -865,19 +877,6 @@ export function isProcessAlive(pid) {
   }
 }
 
-function readJsonRecord(filePath) {
-  try {
-    const raw = fs.readFileSync(filePath, 'utf8');
-    const data = JSON.parse(raw);
-    if (!data || typeof data !== 'object' || typeof data.runId !== 'string') {
-      return null;
-    }
-    return data;
-  } catch {
-    return null;
-  }
-}
-
 function deriveEffectiveStatus(record) {
   const rawStatus = String(record.status || 'unknown');
   if (rawStatus !== 'running') return rawStatus;
@@ -911,28 +910,22 @@ function pickTitle(record, projectName) {
   return projectName ? `${mode} · ${projectName}` : `codex ${mode}`;
 }
 
-function buildRunSummary(record, nowMs, { supersededLog = false, supersededOut = false } = {}) {
+function buildRunSummary(record, nowMs, load, includeDetail = false) {
   const effectiveStatus = deriveEffectiveStatus(record);
-  const bounded = supersededLog
-    ? { head: '', tail: '', truncated: false, size: 0, mtimeMs: null, exists: false }
-    : readBoundedFile(record.logFile);
-  const parsed = bounded.exists
-    ? parseCodexLog(bounded, { cwd: record.cwd || '' })
-    : {
-        header: { workdir: '', model: '', sandbox: '', effort: '', sessionId: '' },
-        phase: effectiveStatus === 'running' ? 'starting' : effectiveStatus,
-        currentActivity:
-          effectiveStatus === 'running'
-            ? 'Starting Codex worker…'
-            : effectiveStatus === 'stale'
-              ? 'Process exited unexpectedly'
-              : '',
-        commandCount: 0,
-        editedFiles: [],
-        tokensUsed: null,
-        events: [],
-        tailLines: [],
-      };
+  const log = load(record, effectiveStatus, includeDetail);
+  const parsed = log.parsed ?? {
+    header: { workdir: '', model: '', sandbox: '', effort: '', sessionId: '' },
+    phase: effectiveStatus === 'running' ? 'starting' : effectiveStatus,
+    currentActivity:
+      effectiveStatus === 'running'
+        ? 'Starting Codex worker…'
+        : effectiveStatus === 'stale'
+          ? 'Process exited unexpectedly'
+          : '',
+    commandCount: 0,
+    editedFiles: [],
+    tokensUsed: null,
+  };
 
   const effectiveCwd = parsed.header.workdir || record.cwd || '';
   const effectiveModel = record.model || parsed.header.model || '';
@@ -1011,24 +1004,9 @@ function buildRunSummary(record, nowMs, { supersededLog = false, supersededOut =
       currentActivity: activity,
       startedAt: record.startedAt || '',
       finishedAt: record.finishedAt || null,
-      durationMs: computeDurationMs(
-        record,
-        effectiveStatus,
-        nowMs,
-        supersededLog ? null : bounded.mtimeMs,
-      ),
+      durationMs: computeDurationMs(record, effectiveStatus, nowMs, log.mtimeMs),
     },
-    detail: {
-      editedFiles: parsed.editedFiles,
-      events: parsed.events,
-      tailLines: parsed.tailLines,
-      logTruncated: bounded.truncated,
-      logBytes: bounded.size,
-      logFile: record.logFile || '',
-      outFile: record.outFile || '',
-      report:
-        effectiveStatus === 'running' || supersededOut ? '' : readReportFile(record.outFile),
-    },
+    detail: log.detail,
   };
 }
 
@@ -1065,46 +1043,10 @@ function readRunList(stateDir, { limit = DEFAULT_LIMIT, nowMs = Date.now() }) {
   };
   if (!stateDir || !fs.existsSync(stateDir)) return result;
 
-  let entries;
-  try {
-    entries = fs.readdirSync(stateDir);
-  } catch {
-    return result;
-  }
-
-  const records = [];
-  const latestByLog = new Map();
-  const latestByOut = new Map();
-  const isNewerRecord = (a, b) => {
-    const cmp = String(a.startedAt || '').localeCompare(String(b.startedAt || ''));
-    if (cmp !== 0) return cmp > 0;
-    return String(a.runId || '').localeCompare(String(b.runId || '')) > 0;
-  };
-  for (const name of entries) {
-    if (!name.endsWith('.json') || name.startsWith('.')) continue;
-    const record = readJsonRecord(path.join(stateDir, name));
-    if (!record) continue;
-    records.push(record);
-    if (record.logFile) {
-      const prev = latestByLog.get(record.logFile);
-      if (!prev || isNewerRecord(record, prev)) latestByLog.set(record.logFile, record);
-    }
-    if (record.outFile) {
-      const prev = latestByOut.get(record.outFile);
-      if (!prev || isNewerRecord(record, prev)) latestByOut.set(record.outFile, record);
-    }
-  }
-
+  const { records, load } = readRunLogs(stateDir);
   const summaries = [];
-  for (const record of records) {
-    const supersededLog = Boolean(
-      record.logFile && latestByLog.get(record.logFile)?.runId !== record.runId,
-    );
-    const supersededOut = Boolean(
-      record.outFile && latestByOut.get(record.outFile)?.runId !== record.runId,
-    );
-    const { summary } = buildRunSummary(record, nowMs, { supersededLog, supersededOut });
-    summaries.push(summary);
+  for (const record of records.values()) {
+    summaries.push(buildRunSummary(record, nowMs, load).summary);
   }
 
   summaries.sort((a, b) => {
@@ -1131,31 +1073,10 @@ export function getRunDetail(stateDir, runId, { nowMs = Date.now() } = {}) {
   if (!stateDir || typeof runId !== 'string' || !RUN_ID_RE.test(runId)) {
     return null;
   }
-  const filePath = path.join(stateDir, `${runId}.json`);
-  const record = readJsonRecord(filePath);
+  const { records, load } = readRunLogs(stateDir);
+  const record = records.get(`${runId}.json`);
   if (!record) return null;
-  let supersededLog = false;
-  let supersededOut = false;
-  if (record.logFile || record.outFile) {
-    const isNewer = (other) => {
-      const cmp = String(other.startedAt || '').localeCompare(String(record.startedAt || ''));
-      if (cmp !== 0) return cmp > 0;
-      return String(other.runId || '').localeCompare(String(record.runId || '')) > 0;
-    };
-    try {
-      for (const name of fs.readdirSync(stateDir)) {
-        if (!name.endsWith('.json') || name.startsWith('.')) continue;
-        const other = readJsonRecord(path.join(stateDir, name));
-        if (!other || other.runId === record.runId || !isNewer(other)) continue;
-        if (record.logFile && other.logFile === record.logFile) supersededLog = true;
-        if (record.outFile && other.outFile === record.outFile) supersededOut = true;
-        if (supersededLog && supersededOut) break;
-      }
-    } catch {
-      // Ignore directory read errors.
-    }
-  }
-  const { summary, detail } = buildRunSummary(record, nowMs, { supersededLog, supersededOut });
+  const { summary, detail } = buildRunSummary(record, nowMs, load, true);
   return { ...summary, ...detail };
 }
 
@@ -1166,43 +1087,8 @@ export function clearFinishedRuns(stateDir, { runIds } = {}) {
   const allowedIds = Array.isArray(runIds)
     ? new Set(runIds.filter((id) => typeof id === 'string' && id.length > 0))
     : null;
-  let entries;
-  try {
-    entries = fs.readdirSync(stateDir);
-  } catch {
-    return { removed: 0, kept: 0 };
-  }
-
   const clearableStatuses = new Set(['ok', 'failed', 'interrupted', 'stale']);
-  let removed = 0;
-  let kept = 0;
-  for (const name of entries) {
-    if (!name.endsWith('.json') || name.startsWith('.')) continue;
-    const filePath = path.join(stateDir, name);
-    const record = readJsonRecord(filePath);
-    if (!record || record.version !== 1 || `${record.runId}.json` !== name) {
-      // Never delete unrelated or malformed JSON files in the directory.
-      continue;
-    }
-    const effectiveStatus = deriveEffectiveStatus(record);
-    if (effectiveStatus === 'running') {
-      kept += 1;
-      continue;
-    }
-    if (!clearableStatuses.has(effectiveStatus)) {
-      kept += 1;
-      continue;
-    }
-    if (allowedIds && !allowedIds.has(record.runId)) {
-      kept += 1;
-      continue;
-    }
-    try {
-      fs.unlinkSync(filePath);
-      removed += 1;
-    } catch {
-      // Ignore already-deleted files.
-    }
-  }
-  return { removed, kept };
+  return clearRunRecords(stateDir, withJsonLock, record =>
+    (!allowedIds || allowedIds.has(record.runId)) && clearableStatuses.has(deriveEffectiveStatus(record)),
+  );
 }

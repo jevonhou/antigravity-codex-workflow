@@ -19,11 +19,79 @@ json_escape() {
 sanitize_single_line() {
   local raw="$1"
   local max_len="${2:-120}"
-  raw="$(printf '%s' "$raw" | tr '\r\n\t' '   ' | tr -cd '[:print:]\200-\377' | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//; s/[[:space:]]+/ /g')"
+  if command -v perl >/dev/null 2>&1; then
+    printf '%s' "$raw" | perl -CSD -e '
+      my $max = shift @ARGV;
+      local $/;
+      my $s = <STDIN>;
+      $s = "" unless defined $s;
+      $s =~ s/[\x00-\x1f\x7f]+/ /g;
+      $s =~ s/^\s+|\s+$//g;
+      $s =~ s/\s+/ /g;
+      if (length($s) > $max) {
+        $s = substr($s, 0, $max - 1) . "\x{2026}";
+      }
+      print $s;
+    ' "$max_len"
+    return
+  fi
+  if command -v python3 >/dev/null 2>&1; then
+    printf '%s' "$raw" | python3 -c '
+import re, sys
+m = int(sys.argv[1])
+s = sys.stdin.buffer.read().decode("utf-8", "replace")
+s = re.sub(r"[\x00-\x1f\x7f]+", " ", s)
+s = re.sub(r"\s+", " ", s).strip()
+if len(s) > m:
+    s = s[: max(0, m - 1)] + "\u2026"
+sys.stdout.write(s)
+' "$max_len"
+    return
+  fi
+  if command -v node >/dev/null 2>&1; then
+    printf '%s' "$raw" | node -e '
+const fs = require("fs");
+const m = Number(process.argv[1]) || 120;
+let s = fs.readFileSync(0, "utf8").replace(/[\x00-\x1f\x7f]+/g, " ").replace(/\s+/g, " ").trim();
+const chars = Array.from(s);
+if (chars.length > m) s = chars.slice(0, Math.max(0, m - 1)).join("") + "\u2026";
+process.stdout.write(s);
+' "$max_len"
+    return
+  fi
+  raw="$(printf '%s' "$raw" | LC_ALL=C tr '\r\n\t' '   ' | LC_ALL=C tr -cd '[:print:]\200-\377' | LC_ALL=C sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//; s/[[:space:]]+/ /g')"
   if [[ ${#raw} -gt $max_len ]]; then
-    raw="${raw:0:$((max_len - 1))}…"
+    raw="${raw:0:$((max_len - 1))}"
+    # Trim only an incomplete trailing UTF-8 sequence (trailing 0x80..0xBF continuation bytes + lead byte).
+    while [[ -n "$raw" ]]; do
+      local last_hex=""
+      last_hex="$(printf '%s' "${raw:${#raw}-1:1}" | LC_ALL=C od -An -tx1 | tr -d ' \n')"
+      [[ -n "$last_hex" ]] || break
+      local b=$((16#$last_hex))
+      if [[ $b -ge 128 && $b -le 191 ]]; then
+        raw="${raw%?}"
+      elif [[ $b -ge 192 ]]; then
+        raw="${raw%?}"
+        break
+      else
+        break
+      fi
+    done
+    raw="${raw}…"
   fi
   printf '%s' "$raw"
+}
+
+hash_file_sha256_short() {
+  local target="$1"
+  [[ -n "$target" && -f "$target" && -s "$target" ]] || return 0
+  if command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 -- "$target" 2>/dev/null | awk '{ print substr($1, 1, 16) }' || true
+  elif command -v sha256sum >/dev/null 2>&1; then
+    sha256sum -- "$target" 2>/dev/null | awk '{ print substr($1, 1, 16) }' || true
+  elif command -v openssl >/dev/null 2>&1; then
+    openssl dgst -sha256 "$target" 2>/dev/null | awk '{ print substr($NF, 1, 16) }' || true
+  fi
 }
 
 fetch_antigravity_conversation_title() {
@@ -196,6 +264,7 @@ write_state_file() {
     printf '  "childPid": %s,\n' "$child_pid_json"
     printf '  "logFile": "%s",\n' "$(json_escape "$LOG_FILE")"
     printf '  "outFile": "%s",\n' "$(json_escape "$state_out_file")"
+    printf '  "outHash": "%s",\n' "$(json_escape "${OUT_HASH:-}")"
     printf '  "sessionId": "%s",\n' "$(json_escape "$state_session")"
     printf '  "tokensUsed": %s,\n' "$tokens_json"
     printf '  "status": "%s",\n' "$(json_escape "$run_status")"
@@ -239,14 +308,19 @@ extract_log_metadata() {
 }
 
 deliver_report() {
-  [[ "$EXIT_CODE" -eq 0 && "$OUT_USER_SET" -eq 1 ]] || return 0
-  if [[ -s "$RUN_OUT_FILE" && ! -d "$OUT_FILE" ]] &&
-     cp -- "$RUN_OUT_FILE" "$OUT_FILE" && [[ -f "$OUT_FILE" && -s "$OUT_FILE" ]]; then
-    SAVED_REPORT="$OUT_FILE"
-  else
-    echo "error: failed to deliver report to --out $OUT_FILE" >&2
-    SAVED_REPORT="$RUN_OUT_FILE"
-    EXIT_CODE=1
+  OUT_HASH=""
+  if [[ "$EXIT_CODE" -eq 0 && "$OUT_USER_SET" -eq 1 ]]; then
+    if [[ -s "$RUN_OUT_FILE" && ! -d "$OUT_FILE" ]] &&
+       cp -- "$RUN_OUT_FILE" "$OUT_FILE" && [[ -f "$OUT_FILE" && -s "$OUT_FILE" ]]; then
+      SAVED_REPORT="$OUT_FILE"
+      OUT_HASH="$(hash_file_sha256_short "$RUN_OUT_FILE" || true)"
+    else
+      echo "error: failed to deliver report to --out $OUT_FILE" >&2
+      SAVED_REPORT="$RUN_OUT_FILE"
+      EXIT_CODE=1
+    fi
+  elif [[ "$EXIT_CODE" -eq 0 && -f "$OUT_FILE" && -s "$OUT_FILE" ]]; then
+    OUT_HASH="$(hash_file_sha256_short "$OUT_FILE" || true)"
   fi
 }
 

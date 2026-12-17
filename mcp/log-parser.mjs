@@ -341,3 +341,8 @@ export function parseCodexLog({ head = '', tail = '' }, { cwd = '' } = {}) {
     tailLines: cleanTail,
   };
 }
+
+export {
+  HEAD_BYTES, TAIL_BYTES, FILE_UPDATE_ENTRY_RE, NOISE_LINE_RE, PATCH_COMPLETED_RE,
+  normalizeFilePath, parseHeaderMetadata, truncateText,
+};

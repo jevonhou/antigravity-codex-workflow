@@ -1445,56 +1445,22 @@
 
     #pane { padding: 16px 0; min-height: 160px; }
 
-    .event, .file-item {
+    .file-item {
       position: relative;
       display: grid;
       grid-template-columns: 24px minmax(0, 1fr) auto;
       gap: 12px;
       align-items: center;
-      padding: 11px 0;
+      width: 100%;
+      padding: 11px 12px;
+      border-radius: 8px;
       font: 12.6px/1.55 var(--p-mono);
-      color: var(--p-smoke);
+      color: var(--p-ink);
       overflow-wrap: anywhere;
       text-align: left;
     }
 
-    .event-icon {
-      display: grid;
-      place-items: center;
-      background: var(--p-surface-soft);
-      border: 1px solid var(--p-line);
-      box-shadow: none;
-      height: 24px;
-      width: 24px;
-      border-radius: 50%;
-      color: var(--p-fog);
-    }
-
-    .event-icon.ok { color: var(--p-green); }
-    .event-icon.err { color: var(--p-red); }
-    .event-icon.run { color: var(--p-blue); }
-    .event-icon.file { color: var(--p-amber); }
-
-    .event:not(:last-of-type)::after {
-      content: "";
-      position: absolute;
-      top: calc(50% + 13px);
-      height: calc(100% - 26px);
-      left: 11.5px;
-      background: var(--p-line-strong);
-      width: 1px;
-    }
-
-    .event small, .file-item small { font: 11.8px var(--p-ui); flex-shrink: 0; }
-    .event small.ok { color: var(--p-green); }
-    .event small.err { color: var(--p-red); }
-
-    .file-item {
-      width: 100%;
-      color: var(--p-ink);
-      padding: 11px 12px;
-      border-radius: 8px;
-    }
+    .file-item small { font: 11.8px var(--p-ui); flex-shrink: 0; }
 
     .file-item:hover { background: var(--p-hover); color: var(--p-ink); }
     .file-flag {

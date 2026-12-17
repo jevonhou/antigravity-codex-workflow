@@ -12,6 +12,21 @@ import {
   buildRoleCardHtml,
   buildRolesSheetHtml,
 } from './role-prefs.mjs';
+import {
+  STREAM_STRINGS,
+  updateJumpPill,
+} from './message-stream.mjs';
+import {
+  createStreamState,
+  resetStreamState,
+  isNearStreamBottom,
+  handleStreamUserScroll,
+} from './message-stream-state.mjs';
+import {
+  resolveDetailLanding,
+  renderDetailView,
+  handleStreamClick,
+} from './detail-view.mjs';
 
 const ToggleAuxPaneResultSchema = z
   .object({
@@ -112,6 +127,7 @@ const STRINGS = {
     roleCodexLeadCodex: 'Architecture',
     roleCodexLeadDesc: 'Antigravity writes all code; Codex leads architecture, contracts & review',
     ...ROLE_PREFS_STRINGS.en,
+    ...STREAM_STRINGS.en,
     toastRoleUpdated: (name) => `${name} · applies to next run`,
     toastRoleCleared: (name) => `Project override cleared · inherits ${name}`,
     toastRoleConflict: 'Role changed elsewhere — synced latest state',
@@ -168,12 +184,9 @@ const STRINGS = {
     metricTokens: 'Tokens',
     metricCmds: 'Commands',
     metricFiles: 'Files',
-    tabActivity: 'Activity',
     tabFiles: 'Files',
     tabReport: 'Report',
     tabLog: 'Log',
-    showAllEvents: (n) => `Show all ${n} events`,
-    collapseEvents: 'Show fewer',
     noEvents: 'No execution events recorded yet.',
     noFiles: 'No files edited in this run.',
     waitingReport: 'The final report will appear once this run finishes.',
@@ -300,6 +313,7 @@ const STRINGS = {
     roleCodexLeadCodex: '架构终审',
     roleCodexLeadDesc: 'Antigravity 全栈编码，Codex 负责架构提案、契约与终审',
     ...ROLE_PREFS_STRINGS.zh,
+    ...STREAM_STRINGS.zh,
     toastRoleUpdated: (name) => `${name} · 下一任务生效`,
     toastRoleCleared: (name) => `已清除项目覆写 · 现继承「${name}」`,
     toastRoleConflict: '其他面板刚改过角色，已自动同步最新状态',
@@ -356,12 +370,9 @@ const STRINGS = {
     metricTokens: 'Tokens',
     metricCmds: '命令',
     metricFiles: '改动文件',
-    tabActivity: '活动',
     tabFiles: '文件',
     tabReport: '报告',
     tabLog: '日志',
-    showAllEvents: (n) => `展开全部 ${n} 条活动`,
-    collapseEvents: '收起活动',
     noEvents: '暂无执行活动记录。',
     noFiles: '本次运行没有改动文件。',
     waitingReport: '任务结束后，最终报告会显示在这里。',
@@ -504,8 +515,8 @@ const state = {
   selectedDetail: null,
   detailSeq: 0,
   detailTab: 'activity', // 'activity' | 'files' | 'report' | 'log'
-  eventsExpanded: false,
   metaOpen: false,
+  streamState: createStreamState(),
   listScrollY: 0,
   presetsData: null,
   presetsError: '',
@@ -540,6 +551,9 @@ const state = {
     roles: null,
     rail: null,
     feed: null,
+    detailChrome: null,
+    detailPane: null,
+    detailFoot: null,
     sheetBody: null,
   },
 };
@@ -571,6 +585,19 @@ function syncScrolledClass() {
   const el = getBoardScrollEl();
   const scrolled = el ? el.scrollTop > 12 : window.scrollY > 24;
   document.body.classList.toggle('scrolled', scrolled);
+  if (state.view === 'detail' && state.detailTab === 'activity') {
+    if (handleStreamUserScroll(state.streamState, el)) {
+      const root = document.getElementById('stream-root');
+      if (root) {
+        updateJumpPill(root, state.streamState, t(), {
+          isLive: state.selectedDetail?.status === 'running',
+          isAtBottom: isNearStreamBottom(el, 64),
+          escapeHtml,
+          icon,
+        });
+      }
+    }
+  }
 }
 
 function effortDisplayLabel(effort, dict) {
@@ -1138,6 +1165,7 @@ function getMatchingRuns() {
       r.title,
       r.groupTitle,
       r.projectName,
+      r.projectPath,
       r.cwd,
       r.model,
       r.effort,
@@ -1203,8 +1231,11 @@ function computeRenderFingerprint() {
     collapsed: Array.from(state.collapsedGroups).sort(),
     selectedRunId: state.selectedRunId,
     detailTab: state.detailTab,
-    eventsExpanded: state.eventsExpanded,
     metaOpen: state.metaOpen,
+    streamExpandSig: Array.from(state.streamState.expandModes.entries())
+      .map(([k, v]) => `${k}=${v}`)
+      .sort()
+      .join('|'),
     detail: state.selectedDetail
       ? {
           id: state.selectedDetail.runId,
@@ -1215,10 +1246,13 @@ function computeRenderFingerprint() {
           role: state.selectedDetail.role || '',
           stage: state.selectedDetail.stage || '',
           tokensUsed: state.selectedDetail.tokensUsed,
-          events: state.selectedDetail.events,
+          streamRevision: state.selectedDetail.streamRevision || '',
+          streamTruncated: Boolean(state.selectedDetail.streamTruncated),
+          truncatedReason: state.selectedDetail.truncatedReason || '',
+          eventsCount: (state.selectedDetail.events || []).length,
           editedFiles: state.selectedDetail.editedFiles,
-          reportLen: (state.selectedDetail.report || '').length,
-          tailHash: (state.selectedDetail.tailLines || []).join('\n'),
+          reportHash: state.selectedDetail.reportHash ?? String((state.selectedDetail.report || '').length),
+          tailHash: state.detailTab === 'log' ? (state.selectedDetail.tailLines || []).join('\n') : (state.selectedDetail.tailLines || []).length,
           logBytes: state.selectedDetail.logBytes,
         }
       : null,
@@ -1350,7 +1384,7 @@ async function fetchSnapshot({ fromPoll = false } = {}) {
     }
     const roleSheetEvicted = prevSheetKind === 'roles' && !state.sheet;
     if (roleSheetEvicted) renderSheet(t());
-    if (state.view === 'detail' && state.selectedRunId) {
+    if (state.view === 'detail' && state.selectedRunId && state.selectedDetail) {
       const targetRunId = state.selectedRunId;
       const reqSeq = ++state.detailSeq;
       const detailRes = await app.callServerTool({
@@ -1405,11 +1439,18 @@ async function openDetail(runId, preferredTab = null) {
   state.view = 'detail';
   state.selectedRunId = runId;
   state.selectedDetail = null;
-  state.eventsExpanded = false;
   state.metaOpen = false;
+  state.lastHtml.feed = null;
+  state.lastHtml.detailChrome = null;
+  state.lastHtml.detailPane = null;
+  state.lastHtml.detailFoot = null;
   const summaryRun = (state.snapshot.runs || []).find((r) => r.runId === runId);
-  state.detailTab =
-    preferredTab || (summaryRun?.status === 'running' ? 'activity' : summaryRun?.status === 'ok' ? 'report' : 'log');
+  const initialLanding = resolveDetailLanding(summaryRun, preferredTab);
+  resetStreamState(state.streamState, runId, {
+    initialAnchor: initialLanding.anchor,
+    status: summaryRun?.status || '',
+  });
+  state.detailTab = preferredTab || 'activity';
   document.body.classList.add('inspect');
   render({ force: true });
   setBoardScrollTop(0);
@@ -1422,12 +1463,13 @@ async function openDetail(runId, preferredTab = null) {
     if (reqSeq !== state.detailSeq || state.selectedRunId !== runId) return;
     if (res?.structuredContent && !res.isError) {
       state.selectedDetail = res.structuredContent;
+      const landing = resolveDetailLanding(state.selectedDetail, preferredTab);
       if (!preferredTab) {
-        if (state.selectedDetail.status === 'running') state.detailTab = 'activity';
-        else if (state.selectedDetail.report) state.detailTab = 'report';
-        else if (state.selectedDetail.tailLines?.length) state.detailTab = 'log';
-        else state.detailTab = 'activity';
+        state.detailTab = landing.tab;
+        state.streamState.pendingAnchor = landing.anchor;
+        state.streamState.scrollMode = landing.scrollMode;
       }
+      state.streamState.lastStatus = state.selectedDetail.status || '';
     }
   } catch (err) {
     if (reqSeq !== state.detailSeq) return;
@@ -1441,6 +1483,11 @@ function backToList() {
   state.view = 'list';
   state.selectedRunId = null;
   state.selectedDetail = null;
+  state.lastHtml.feed = null;
+  state.lastHtml.detailChrome = null;
+  state.lastHtml.detailPane = null;
+  state.lastHtml.detailFoot = null;
+  resetStreamState(state.streamState, null);
   document.body.classList.remove('inspect');
   render({ force: true });
   setBoardScrollTop(state.listScrollY || 0);
@@ -1951,6 +1998,7 @@ function buildContextSnippet(detail) {
   const header = [
     `Codex Worker Run: ${detail.title}`,
     `Status: ${detail.status} | Mode: ${detail.mode} | Model: ${detail.model || 'default'}`,
+    detail.projectPath && detail.projectPath !== detail.cwd ? `Project: ${detail.projectPath}` : '',
     detail.cwd ? `Workdir: ${detail.cwd}` : '',
     detail.editedFiles?.length
       ? `Touched files: ${detail.editedFiles.map((f) => `${f.status ? `${f.status} ` : ''}${f.path}`).join(', ')}`
@@ -2340,207 +2388,25 @@ function renderFeedList(dict) {
 }
 
 function renderDetailBoard(dict, { fromPoll = false } = {}) {
-  const rail = document.getElementById('rail');
-  const feed = document.getElementById('feed');
-  if (!rail || !feed) return;
-
-  const detail = state.selectedDetail;
-  const fallback = (state.snapshot.runs || []).find((r) => r.runId === state.selectedRunId);
-  const run = detail || fallback;
-
-  const ctxName = run?.groupTitle || run?.projectName || '';
-  const ctxIcon = run?.groupKind === 'conversation' || run?.conversationTitle ? 'chat' : 'folder';
-  setHtmlIfChanged(
-    rail,
-    'rail',
-    `<button type="button" class="return" id="btn-back">${icon('left', 15)}<span>${escapeHtml(dict.backRuns)}</span></button>${ctxName ? `<span class="detail-context-chip" title="${escapeHtml(ctxName)}">${icon(ctxIcon, 13)}<span class="ellipsis">${escapeHtml(ctxName)}</span></span>` : ''}`,
-  );
-
-  if (!detail) {
-    setHtmlIfChanged(
-      feed,
-      'feed',
-      `
-      <div class="detail">
-        <span class="skel-bar" style="width:120px;height:14px;"></span>
-        <span class="skel-bar" style="width:76%;height:26px;margin-top:12px;"></span>
-        <span class="skel-bar" style="width:100%;height:78px;margin-top:20px;border-radius:20px;"></span>
-        <span class="skel-bar" style="width:100%;height:140px;margin-top:18px;border-radius:16px;"></span>
-      </div>
-    `,
-    );
-    return;
-  }
-
-  // Capture output box scroll before replacing content on poll.
-  const prevBox = feed.querySelector('[data-scroll-box="output"]');
-  const savedOutTop = prevBox ? prevBox.scrollTop : 0;
-  const savedOutAtBottom = prevBox
-    ? prevBox.scrollHeight - prevBox.scrollTop - prevBox.clientHeight <= 24
-    : false;
-
-  const isLive = detail.status === 'running';
-  const roleText = detail.role ? getRoleMeta(detail.role, dict).name : dict.defaultVal;
-  const tokStr = formatTokens(detail.tokensUsed) || '—';
-  const durStr = formatDuration(liveDurationMs(detail));
-  const files = detail.editedFiles || [];
-  const events = (detail.events || []).slice().reverse();
-  const statusGlyph = isLive
-    ? WAVE_HTML
-    : icon(detail.status === 'ok' ? 'check' : detail.status === 'interrupted' ? 'pause' : 'alert', 16, 2.2);
-
-  const specRows = [
-    [dict.metaWorkdir, detail.cwd || '—'],
-    [dict.metaModeSandbox, `${detail.mode || 'exec'} · ${detail.sandbox || dict.defaultVal}`],
-    [dict.metaStage, detail.stage ? stageMeta(detail.stage, dict).name : dict.defaultVal],
-    [dict.metaRole, detail.role ? `${roleText} (${detail.role})` : roleText],
-    [dict.metaRunId, detail.runId || '—'],
-    [dict.metaExitCode, detail.exitCode ?? '—'],
-  ];
-
-  const tabs = [
-    ['activity', dict.tabActivity, events.length],
-    ['files', dict.tabFiles, files.length],
-    ['report', dict.tabReport, null],
-    ['log', dict.tabLog, null],
-  ];
-
-  let paneHtml = '';
-  if (state.detailTab === 'activity') {
-    if (events.length === 0) {
-      paneHtml = `<p class="blank">${escapeHtml(dict.noEvents)}</p>`;
-    } else {
-      const visible = state.eventsExpanded ? events : events.slice(0, 6);
-      paneHtml =
-        visible
-          .map((ev) => {
-            const isErr = String(ev.status || '').startsWith('exit');
-            const kindCls =
-              ev.kind === 'file' ? 'file' : ev.status === 'ok' ? 'ok' : isErr ? 'err' : 'run';
-            const rightLabel =
-              ev.kind === 'exec'
-                ? [ev.status, ev.duration].filter(Boolean).join(' · ')
-                : ev.status || '';
-            const statusCls = ev.status === 'ok' ? 'ok' : isErr ? 'err' : 'mute';
-            return `<div class="event">
-              <span class="event-icon ${kindCls}">${icon(ev.kind === 'file' ? 'doc' : 'term', 13)}</span>
-              <span>${escapeHtml(ev.summary)}</span>
-              <small class="${statusCls}">${escapeHtml(rightLabel)}</small>
-            </div>`;
-          })
-          .join('') +
-        (events.length > 6
-          ? `<button type="button" class="link" style="margin:10px 0 0 36px" id="btn-toggle-events"><span>${escapeHtml(
-              state.eventsExpanded ? dict.collapseEvents : dict.showAllEvents(events.length),
-            )}</span>${icon('down', 14)}</button>`
-          : '');
-    }
-  } else if (state.detailTab === 'files') {
-    if (files.length === 0) {
-      paneHtml = `<p class="blank">${escapeHtml(dict.noFiles)}</p>`;
-    } else {
-      paneHtml = files
-        .map(
-          (f) => `<button type="button" class="file-item" data-open-file="${escapeHtml(f.path)}" title="${escapeHtml(f.path)}">
-            <span class="file-flag">${escapeHtml(f.status || 'M')}</span>
-            <span class="ellipsis">${escapeHtml(f.path)}</span>
-            <small>${escapeHtml(f.status || dict.fileModified)}</small>
-          </button>`,
-        )
-        .join('');
-    }
-  } else if (state.detailTab === 'report') {
-    paneHtml = detail.report
-      ? `<div class="report" data-scroll-box="output">${renderSimpleMarkdown(detail.report)}</div>`
-      : `<p class="blank">${escapeHtml(isLive ? dict.waitingReport : dict.noReport)}</p>`;
-  } else {
-    const tail = (detail.tailLines || []).join('\n');
-    paneHtml = tail
-      ? `<pre data-scroll-box="output">${escapeHtml(tail)}</pre>`
-      : `<p class="blank">${escapeHtml(dict.noLog)}</p>`;
-  }
-
-  const canAttach = Boolean(state.hostCapabilities?.updateModelContext);
-  const copyLabel =
-    state.detailTab === 'report' && detail.report
-      ? dict.copyReport
-      : state.detailTab === 'log'
-        ? dict.copyLog
-        : dict.copySummary;
-
-  const detailHtml = `
-    <article class="detail">
-      <div class="flex detail-status ${escapeHtml(detail.status)}">
-        ${statusGlyph}
-        <span>${escapeHtml(statusLabel(detail.status, dict))}</span>
-        ${detail.projectName ? `<span class="mute">· ${escapeHtml(detail.projectName)}</span>` : ''}
-      </div>
-      <h2>${escapeHtml(detail.title)}</h2>
-      <div class="modelinfo between">
-        <span class="desktop-only ellipsis">${escapeHtml(localizedActivity(detail, dict))}</span>
-        <span class="mobile-only ellipsis">${escapeHtml(detail.model || dict.defaultVal)}${detail.effort ? ` · ${escapeHtml(detail.effort)}` : ''}</span>
-        <button type="button" class="link" id="btn-toggle-meta" aria-expanded="${state.metaOpen}">
-          <span>${escapeHtml(dict.detailsToggle)}</span>
-          ${icon('down', 14)}
-        </button>
-      </div>
-      <div class="specs" ${state.metaOpen ? '' : 'hidden'}>
-        ${specRows
-          .map(
-            ([label, val]) =>
-              `<div><span class="mute">${escapeHtml(label)}</span><span>${escapeHtml(val)}</span></div>`,
-          )
-          .join('')}
-      </div>
-      <div class="metrics mobile-only">
-        <div><span>${escapeHtml(dict.metricElapsed)}</span><b data-live-dur="${escapeHtml(detail.runId)}">${escapeHtml(durStr)}</b></div>
-        <div><span>${escapeHtml(dict.metricTokens)}</span><b>${escapeHtml(tokStr)}</b></div>
-        <div><span>${escapeHtml(dict.metricCmds)}</span><b>${detail.commandCount || 0}</b></div>
-        <div><span>${escapeHtml(dict.metricFiles)}</span><b>${files.length}</b></div>
-      </div>
-      <div class="metrics desktop-only">
-        <div><span>${escapeHtml(dict.metricMode)}</span><b>${escapeHtml(detail.mode || 'exec')}</b></div>
-        <div><span>${escapeHtml(dict.metricRole)}</span><b>${escapeHtml(roleText)}</b></div>
-        <div><span>${escapeHtml(dict.metricTokens)}</span><b>${escapeHtml(tokStr)}</b></div>
-      </div>
-      <div id="tabs" role="tablist">
-        ${tabs
-          .map(
-            ([key, label, count]) => `<button type="button" role="tab" data-detail-tab="${key}" class="${state.detailTab === key ? 'current' : ''}" aria-selected="${state.detailTab === key}">
-              <span class="tab-label" data-label="${escapeHtml(label)}">${escapeHtml(label)}</span>${count !== null && count > 0 ? `<small>${count}</small>` : ''}
-            </button>`,
-          )
-          .join('')}
-        <button type="button" class="tab-copy" id="btn-copy-detail" title="${escapeHtml(copyLabel)}" aria-label="${escapeHtml(copyLabel)}">
-          ${icon('copy', 13.5)}<span>${escapeHtml(copyLabel)}</span>
-        </button>
-      </div>
-      <div id="pane">${paneHtml}</div>
-      ${
-        isLive || canAttach
-          ? `<div class="bottom-line between mobile-only">
-        ${
-          isLive
-            ? `<button type="button" class="circle" data-stop-run="${escapeHtml(detail.runId)}" data-stop-title="${escapeHtml(detail.title)}" title="${escapeHtml(dict.stopRun)}" aria-label="${escapeHtml(dict.stopRun)}">${icon('stop', 16)}</button>`
-            : ''
-        }
-        ${
-          canAttach
-            ? `<button type="button" class="soft" id="btn-attach-detail">${icon('attach', 15)}<span>${escapeHtml(dict.attach)}</span></button>`
-            : ''
-        }
-      </div>`
-          : ''
-      }
-    </article>
-  `;
-  setHtmlIfChanged(feed, 'feed', detailHtml);
-
-  const nextBox = feed.querySelector('[data-scroll-box="output"]');
-  if (nextBox) {
-    const autoBottom = fromPoll && state.detailTab === 'log' && isLive && savedOutAtBottom;
-    nextBox.scrollTop = autoBottom ? nextBox.scrollHeight : savedOutTop;
-  }
+  renderDetailView({
+    state,
+    dict,
+    fromPoll,
+    setHtmlIfChanged,
+    getBoardScrollEl,
+    hasActiveTextSelection,
+    getRoleMeta,
+    stageMeta,
+    formatTokens,
+    formatDuration,
+    liveDurationMs,
+    statusLabel,
+    localizedActivity,
+    escapeHtml,
+    renderSimpleMarkdown,
+    icon,
+    waveHtml: WAVE_HTML,
+  });
 }
 
 /* ---------- Custom Frosted Popovers & Codex-Style Effort Slider Helpers ---------- */
@@ -3143,9 +3009,7 @@ document.addEventListener('click', (ev) => {
     render({ force: true });
     return;
   }
-  if (id === 'btn-toggle-events') {
-    state.eventsExpanded = !state.eventsExpanded;
-    render({ force: true });
+  if (handleStreamClick(btn, { state, dict: t(), getBoardScrollEl, render, showToast, escapeHtml, icon })) {
     return;
   }
   if (id === 'btn-hero-attach' || id === 'btn-attach-detail') return handleAttachContext();
