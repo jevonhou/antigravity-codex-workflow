@@ -76,7 +76,7 @@
 - **直接提产品需求**：*“帮我加上会员订阅和账单管理。”*
   *(不用你手动拆前后端：系统按当前生效角色自动分工——默认标准分工，随时可在 Codex Monitor 侧栏一键互换让 Codex 主写前端界面或全栈里程碑，全程锁死契约并附带防过度防御护栏。)*
 - **省 Antigravity 额度 / 总控推进多里程碑**：*“今天省点额度，你当总控监督，按顺序推进就行。”*
-  *(不用提 Codex：自动切入 **总控全托管模式（Supervisor Mode）**——Antigravity 原则上不写业务代码，复杂项先走双盲定契约，Codex 后台跑里程碑 N 时同步只读摸底 N+1 形成零冲突流水线，每单交回逐一审 Diff、跑宿主实测与视觉实看验收，并按 `review.md` 两档节奏执行干净只读终审——核心/跨层里程碑签核后再写 N+1，最终绑定精确待提交/待推送快照放行。)*
+  *(不用提 Codex：自动切入 **Codex 全托管（`supervisor` / Supervisor Mode）**——Antigravity 原则上不写业务代码，复杂项先走双盲定契约，Codex 后台跑里程碑 N 时同步只读摸底 N+1 形成零冲突流水线，每单交回逐一审 Diff、跑宿主实测与视觉实看验收，并按 `review.md` 两档节奏执行干净只读终审——核心/跨层里程碑签核后再写 N+1，最终绑定精确待提交/待推送快照放行。)*
 - **改完一大片怕有坑**：*“刚改完一大片代码，提交前帮我仔细查查有没有坑。”*
   *(按改动风险自动挑 L0–L3 强度、锁死只读审查，逐条对照源码验真，最多 2 轮熔断不套娃。)*
 - **页面缺配图 / 跨媒介独立比稿**：*“首页还差几张配图，按已定风格一起画出来”* 或 *“你和小柯各自出一版封面 / 首页方案，看看谁的好”*。
@@ -172,9 +172,9 @@ mkdir -p "$(dirname "$TARGET")" && cp -R skills/codex-worker "$TARGET"
 | :-: | :--- | :--- | :--- |
 | **01** | **零噪音封装（`run_codex.sh`）** | 机械屏蔽 MCP/Hook 刷屏日志、只回传 `-o` 干净终稿、`resume` 严格校验 UUID、通过 `main "$@"` 一次性载入内存免疫长任务中途更新脚本截断、通过 `CODEX_WORKER_ACTIVE=1` 阻止嵌套套娃、支持 `--worktree` 隔离，并在取消时清理整个子进程组（`TERM` → 有界 `KILL`）后再输出工作树快照。 | [`run_codex.sh`](./skills/codex-worker/scripts/run_codex.sh) |
 | **02** | **两档只读规划（严格双盲 + 轻量审稿）** | 重大/不可逆架构走**严格双盲**（只传用户原始需求与代码路径、不传草稿也不加人为条框，分歧时至多互批 1 轮）；常规中型功能走**小安初稿 → Codex 自然只读审稿 → 核实定稿**，既省时间又不丢独立视角。 | [`plan.md`](./skills/codex-worker/references/plan.md) |
-| **03** | **一键切换协作角色（`roles.md`）** | 随时在 Codex Monitor 侧栏点 `⇄` 或运行 `run_codex.sh --swap-role` 切换 5 档分工：`standard`（AGY 前端 × Codex 后端）、`swapped`（Codex 前端设计 × AGY 后端）、`supervisor`（Codex 全栈 × AGY 总控验收）、`codex-lead`（AGY 全栈 × Codex 架构终审）及 `solo`（AGY 全栈 + 干净子代理双盲规划与终审，由 `run_codex.sh` 机械拦截零调 Codex）；状态独立存在 `roles.v1.tsv`（纯 Bash 3.2 与 Node 双端零依赖）。 | [`roles.md`](./skills/codex-worker/references/roles.md) |
+| **03** | **一键切换协作角色（`roles.md`）** | 随时在 Codex Monitor 侧栏点 `⇄` 或运行 `run_codex.sh --swap-role` 切换 5 档分工：**标准分工** `standard`（AGY 前端 × Codex 后端）、**角色互换** `swapped`（Codex 前端设计 × AGY 后端）、**Codex 全托管** `supervisor`（Codex 全栈 × AGY 总控验收）、**AGY 全栈主写** `codex-lead`（AGY 全栈 × Codex 架构终审）及 **AGY Solo** `solo`（AGY 全栈 + 干净子代理双盲规划与终审，由 `run_codex.sh` 机械拦截零调 Codex）；状态独立存在 `roles.v1.tsv`（纯 Bash 3.2 与 Node 双端零依赖）。 | [`roles.md`](./skills/codex-worker/references/roles.md) |
 | **04** | **防过度防御 + 测试预算** | 约束 Codex 只在外层入口做参数校验，内部代码直来直去、不乱加无用抽象和水测试；交付必查 `git diff --stat`，臃肿就直接裁剪或续跑返修。 | [`backend.md`](./skills/codex-worker/references/backend.md) |
-| **05** | **L0–L3 审查 + 两档终审门禁** | 按 `review.md` §1 分级表定义执行 L0 豁免；多轮纯 UI/局部展示交互快改快回、收口前一次总审，其余非 L0 改动当场必审；R1 审查**保持无倾向、不预设检查清单与禁言区**（释放真正第二大脑视角），由协调方对照源码与真实风险做后置裁决收敛；所有非 L0 改动提请提交/推送前须由**新开只读会话**对精确待提交快照或待推送范围确认达 `SIGN-OFF: PASS` 与 `ARCHITECTURE: PASS`（脚本机械锁 2 轮熔断）。 | [`review.md`](./skills/codex-worker/references/review.md) |
+| **05** | **L0–L3 审查 + 两档终审门禁** | 按 `review.md` §1 分级表定义执行 L0 豁免；多轮纯 UI/局部展示交互快改快回、收口前一次总审，其余非 L0 改动当场必审；R1 审查**保持无倾向、不预设检查清单与禁言区**（释放真正第二大脑视角），在 Codex 主写模式（**Codex 全托管** `supervisor` 全栈及含 Codex 交付代码的**角色互换** `swapped`；**标准分工** `standard` 纯 Codex 高风险大改可选）中于 R1 **并行加派 1 个零上下文只读 `research` 子代理**消除同模型盲区、避免 `PASS` 后串行返工，由协调方对照源码与真实风险合并裁决；所有非 L0 改动提请提交/推送前须由**新开只读会话**对精确待提交快照或待推送范围确认达 `SIGN-OFF: PASS` 与 `ARCHITECTURE: PASS`（脚本机械锁 2 轮熔断）。 | [`review.md`](./skills/codex-worker/references/review.md) |
 | **06** | **双模式出图 + 跨媒介防锚定** | 跨架构、UI 与生图统一执行 **Core Rule 8**：方向已拍板走 **Mode A（共享规范批量生产）**，开放探索/推翻旧版/双边比稿强制 **Mode B（双向严格双盲比稿）**——仅传客观输入、双侧独立并行产出、以 `--cwd <项目> --isolated-dir <临时目录>` 隔离旧模板且不丢项目角色/预设与 Monitor 分组，并如实披露对比性质。 | [`imagegen.md`](./skills/codex-worker/references/imagegen.md) |
 
 ---
@@ -183,7 +183,7 @@ mkdir -p "$(dirname "$TARGET")" && cp -R skills/codex-worker "$TARGET"
 
 标准 Skill 调用都会显式传 `--effort`（省略时继承 Codex CLI 配置或模型默认值）。默认命令**不写死 `--model`**，直接沿用你的 `$CODEX_WORKER_MODEL` 或本地 `~/.codex/config.toml`——注意如果本地配置默认切成了独立高耗旗舰档（如旧架构下的 `gpt-6.2-astra`），省略 `--model` 时脚本不会自动拦截，日常派活前请先确认有效模型，或设置 `CODEX_WORKER_MODEL` / 显式传主力档 `--model`：
 
-> **强制边界说明**：参数与 UUID 校验、`review` 模式强制 `-s read-only`（且即使配置了 `CODEX_WORKER_SANDBOX`，`--mode exec --stage plan|review` 仍默认 `read-only`、`--mode resume` 未显式指定 `--sandbox` 时也不自动提权）、显式 `--model` 同步覆盖 `review_model`、带 `--milestone` 的 2 轮审查熔断与 `SIGN-OFF:`/`ARCHITECTURE:` 判定解析、`solo` 执行阻断、输出路径碰撞保护、防嵌套重入和取消时进程组清理均由 `run_codex.sh` **机械强制执行**；模型档位审批、待提交/推送快照绑定、`solo` 子代理软上限、文件所有权隔离和 Diff/图片验收由 Antigravity 协调端按 Skill 规范执行。
+> **强制边界说明**：参数与 UUID 校验、`review` 模式强制 `-s read-only`（且即使配置了 `CODEX_WORKER_SANDBOX`，`--mode exec --stage plan|review` 仍默认 `read-only`、`--mode resume` 未显式指定 `--sandbox` 时也不自动提权）、显式 `--model` 同步覆盖 `review_model`、带 `--milestone` 的 2 轮审查熔断与 `SIGN-OFF:`/`ARCHITECTURE:` 判定解析、`solo` 执行阻断、输出路径碰撞保护、防嵌套重入和取消时进程组清理均由 `run_codex.sh` **机械强制执行**；模型档位审批、待提交/推送快照绑定、Codex 主写模式的 R1 跨模型并行子代理审（**Codex 全托管** `supervisor` / 含 Codex 交付的**角色互换** `swapped`）、**AGY Solo**（`solo`）子代理软上限、文件所有权隔离和 Diff/图片验收由 Antigravity 协调端按 Skill 规范执行。
 
 | 场景 / 档位 | 推荐模型档 | `--effort` | 怎么用、什么时候要问你 |
 | :--- | :--- | :--- | :--- |
@@ -196,9 +196,9 @@ mkdir -p "$(dirname "$TARGET")" && cp -R skills/codex-worker "$TARGET"
 > **配合 Antigravity 原生 `Orchestrator` 模式使用**：本工作流与 Antigravity 内置的 **Orchestrator**（旗舰主控模型 + 轻量执行模型）天然互补、零冲突：
 > - **主控模型（Orchestrator）**（接上 Codex 后日常开 `high` 档通常已绰绰有余）专职产品理解、架构与契约锁定、审 Diff 和实屏视觉把关。
 > - **执行模型（Executor）**承担快速搜代码、跑构建/宿主测试与调用 `run_codex.sh`（默认分工下也负责轻量前端/UI 改动）。
-> - **本地 Codex CLI** 提供真正的跨厂商独立第二大脑，既负责两档只读规划与非 L0 改动的提交前干净只读终审，也按当前角色承担后端/纯逻辑、前端界面设计（`swapped`）或全栈里程碑编码（**Supervisor Mode**）——走你独立的 Codex 额度池，与 Antigravity 双核并行分摊额度消耗。
+> - **本地 Codex CLI** 提供真正的跨厂商独立第二大脑，既负责两档只读规划与非 L0 改动的提交前干净只读终审，也按当前角色承担后端/纯逻辑、前端界面设计（**角色互换** `swapped`）或全栈里程碑编码（**Codex 全托管** `supervisor`）——走你独立的 Codex 额度池，与 Antigravity 双核并行分摊额度消耗。
 > - **堵住长上下文与碎轮询漏斗**：后台派单并完成必要的只读前瞻后，让 Antigravity 被动等完成通知，不要在长对话里反复查进度（装了插件直接看 **Codex Monitor** 面板、**0 Token 消耗**，纯 Skill 安装直接等宿主完成通知即可）；跑完一个大里程碑后及时 `/compact` 或开新对话，避免 200K+ 上下文滚雪球放大每一轮消耗。
-> - 如果想在某个项目**长期默认开启 Supervisor Mode** 而不想每次对话重说，在该项目 `AGENTS.md` 或个人规则里加一行（例如“默认启用 `codex-worker` Supervisor Mode”）即可。
+> - 如果想在某个项目**长期默认开启 Codex 全托管（`supervisor`）**而不想每次对话重说，在该项目 `AGENTS.md` 或个人规则里加一行（例如“默认启用 `codex-worker` 的 `supervisor` / Codex 全托管模式”）即可。
 
 ---
 
