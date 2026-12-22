@@ -1,0 +1,46 @@
+name: Skill Metadata
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "skills/codex-worker/SKILL.md"
+      - ".github/workflows/skill-metadata.yml"
+  pull_request:
+    paths:
+      - "skills/codex-worker/SKILL.md"
+      - ".github/workflows/skill-metadata.yml"
+
+concurrency:
+  group: skill-metadata-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  check-skill-frontmatter:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check SKILL.md frontmatter description <= 1024 UTF-8 bytes
+        run: |
+          DESC_LEN="$(awk '
+            /^---$/ { fm++; next }
+            fm == 1 && /^description:/ { in_desc = 1; next }
+            fm == 1 && in_desc && /^[[:space:]]/ {
+              if (!indent) indent = match($0, /[^[:space:]]/) - 1
+              if (desc != "") desc = desc " "
+              desc = desc substr($0, indent + 1)
+              next
+            }
+            fm == 1 && in_desc { in_desc = 0 }
+            END { printf "%s", desc }
+          ' skills/codex-worker/SKILL.md | wc -c | tr -d '[:space:]')"
+          if [[ "$DESC_LEN" -gt 0 && "$DESC_LEN" -le 1024 ]]; then
+            echo "PASS: SKILL.md description length is ${DESC_LEN} UTF-8 bytes (<= 1024)"
+          else
+            echo "FAIL: SKILL.md description length (${DESC_LEN}) must be between 1 and 1024 UTF-8 bytes" >&2
+            exit 1
+          fi

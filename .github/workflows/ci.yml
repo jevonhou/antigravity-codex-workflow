@@ -3,7 +3,33 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "README.md"
+      - "README.zh-CN.md"
+      - "HANDOFF.md"
+      - "skills/codex-worker/SKILL.md"
+      - "skills/codex-worker/references/**"
+      - "assets/hero-*.svg"
+      - "assets/monitor-*.png"
+      - "assets/social-preview.png"
+      - ".github/workflows/skill-metadata.yml"
   pull_request:
+    paths-ignore:
+      - "docs/**"
+      - "README.md"
+      - "README.zh-CN.md"
+      - "HANDOFF.md"
+      - "skills/codex-worker/SKILL.md"
+      - "skills/codex-worker/references/**"
+      - "assets/hero-*.svg"
+      - "assets/monitor-*.png"
+      - "assets/social-preview.png"
+      - ".github/workflows/skill-metadata.yml"
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -11,6 +37,7 @@ permissions:
 jobs:
   test-linux:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -24,6 +51,7 @@ jobs:
 
   test-macos-bash32:
     runs-on: macos-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - name: Run wrapper tests (macOS system /bin/bash 3.2)
@@ -35,10 +63,12 @@ jobs:
 
   test-mcp-monitor:
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
         node: ["18.13.0", "20", "24"]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -49,6 +79,7 @@ jobs:
 
   verify-ui-bundle:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
