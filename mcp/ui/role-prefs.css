@@ -151,6 +151,60 @@
   line-height: 1.5;
 }
 
+.quota-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin: 12px 0 2px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--p-amber-bg);
+  border: 1px solid color-mix(in srgb, var(--p-amber) 24%, transparent);
+  color: var(--p-amber);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.quota-banner-text {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.quota-banner-state {
+  font-size: 11.5px;
+  font-weight: 500;
+  opacity: 0.88;
+}
+
+.quota-banner-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 8px;
+  background: var(--p-surface);
+  border: 1px solid var(--p-btn-border);
+  color: var(--p-ink);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.quota-banner-btn:hover:not(:disabled) {
+  background: var(--p-hover);
+  border-color: var(--p-line-strong);
+}
+
+.quota-banner-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 .popover-scroll {
   overflow-y: auto;
   overscroll-behavior: contain;

@@ -22,7 +22,8 @@ import {
   reconcileGroupExpandKeys,
   noteStreamProgress,
 } from '../mcp/ui/message-stream-state.mjs';
-import { resolveDetailLanding } from '../mcp/ui/detail-view.mjs';
+import { buildQuotaBannerHtml, resolveDetailLanding } from '../mcp/ui/detail-view.mjs';
+import { ROLE_PREFS_STRINGS, getRoleMeta, resolveQuotaBannerTarget } from '../mcp/ui/role-prefs.mjs';
 
 function escapeHtml(text) {
   return String(text || '')
@@ -556,4 +557,106 @@ test('P1-01: Markdown diff context fence and unclosed prompt fence never swallow
   assert.deepEqual(r2.map((i) => i.kind), ['prompt', 'message', 'exec']);
   assert.equal(r2[1].text, 'Starting check now.');
   assert.equal(r2[2].output, '/repo');
+});
+
+test('buildQuotaBannerHtml resolves run project scope safely without coupling to sidebar roleScope', () => {
+  const dict = { ...ROLE_PREFS_STRINGS.zh, roleGlobal: '全局' };
+  const opts = (roleData, roleSaving = false) => ({ roleData, roleSaving, dict, escapeHtml });
+
+  // Choice subtitles surface quota positioning directly in role selector (P2-02).
+  assert.match(getRoleMeta('supervisor', dict).choiceSub, /省 AGY 额度/);
+  assert.match(getRoleMeta('codex-lead', dict).choiceSub, /省 Codex 额度/);
+
+  // Non-quota or non-failed runs show no banner.
+  assert.equal(
+    buildQuotaBannerHtml({ status: 'failed', failureReason: '', projectPath: '/repo-a' }, opts({ status: 'ok', global: 'standard', projects: {} })),
+    '',
+  );
+  assert.equal(
+    buildQuotaBannerHtml({ status: 'ok', failureReason: 'quota', projectPath: '/repo-a' }, opts({ status: 'ok', global: 'standard', projects: {} })),
+    '',
+  );
+
+  // Repo A has supervisor override while global is solo: banner must target repo A, not claim already solo.
+  const repoAOverride = {
+    status: 'ok',
+    global: 'solo',
+    projects: { '/repo-a': 'supervisor', '/repo-b': 'standard' },
+    knownProjects: [
+      { path: '/repo-a', label: 'repo-a', role: 'supervisor', persistedProfile: 'supervisor', effectiveProfile: 'supervisor' },
+      { path: '/repo-b', label: 'repo-b', role: 'standard', persistedProfile: 'standard', effectiveProfile: 'standard' },
+    ],
+  };
+  const htmlA = buildQuotaBannerHtml(
+    { status: 'failed', failureReason: 'quota', projectPath: '/repo-a', projectName: 'repo-a' },
+    opts(repoAOverride),
+  );
+  assert.match(htmlA, /id="btn-quota-switch-solo"/);
+  assert.match(htmlA, /data-quota-solo-scope="\/repo-a"/);
+  assert.match(htmlA, /将「repo-a」切至 AGY Solo/);
+
+  // Repo A already solo while global is standard: must show already-solo for repo A and never offer a global switch.
+  const repoASolo = {
+    status: 'ok',
+    global: 'standard',
+    projects: { '/repo-a': 'solo' },
+    knownProjects: [
+      { path: '/repo-a', label: 'repo-a', role: 'solo', persistedProfile: 'solo', effectiveProfile: 'solo' },
+    ],
+  };
+  const htmlASolo = buildQuotaBannerHtml(
+    { status: 'failed', failureReason: 'quota', projectPath: '/repo-a', projectName: 'repo-a' },
+    opts(repoASolo),
+  );
+  assert.doesNotMatch(htmlASolo, /btn-quota-switch-solo/);
+  assert.match(htmlASolo, /「repo-a」已处于 AGY Solo/);
+
+  // Nested subdirectory stays bound to the active parent override regardless of knownProjects eviction.
+  const nestedDetail = {
+    status: 'failed',
+    failureReason: 'quota',
+    projectPath: '/repo-a/packages/web',
+    projectName: 'web',
+  };
+  const withSubInKnown = {
+    ...repoAOverride,
+    knownProjects: [
+      ...repoAOverride.knownProjects,
+      { path: '/repo-a/packages/web', label: 'web', role: '', persistedProfile: 'supervisor', effectiveProfile: 'supervisor' },
+    ],
+  };
+  const htmlSubInKnown = buildQuotaBannerHtml(nestedDetail, opts(withSubInKnown));
+  const htmlSubEvicted = buildQuotaBannerHtml(nestedDetail, opts(repoAOverride));
+  assert.equal(htmlSubInKnown, htmlSubEvicted);
+  assert.match(htmlSubInKnown, /data-quota-solo-scope="\/repo-a"/);
+  assert.match(htmlSubInKnown, /将「repo-a」切至 AGY Solo/);
+  const subTarget = resolveQuotaBannerTarget(nestedDetail, withSubInKnown, dict);
+  assert.equal(subTarget.scope, '/repo-a');
+  assert.equal(subTarget.label, 'repo-a');
+  assert.equal(subTarget.canSwitchSolo, true);
+
+  // Unknown project path when project overrides exist asks user to pick scope via role sheet instead of guessing global.
+  const htmlAmbiguous = buildQuotaBannerHtml(
+    { status: 'failed', failureReason: 'quota', cwd: '(session default)' },
+    opts(repoAOverride),
+  );
+  assert.doesNotMatch(htmlAmbiguous, /btn-quota-switch-solo/);
+  assert.match(htmlAmbiguous, /id="btn-role-menu"/);
+  assert.match(htmlAmbiguous, /选择角色范围/);
+
+  // Unknown project path with no project overrides offers explicit global switch.
+  const htmlGlobal = buildQuotaBannerHtml(
+    { status: 'failed', failureReason: 'quota', cwd: '' },
+    opts({ status: 'ok', global: 'standard', projects: {} }),
+  );
+  assert.match(htmlGlobal, /data-quota-solo-scope="__global__"/);
+  assert.match(htmlGlobal, /将全局切至 AGY Solo/);
+
+  // Environment override disables switch button.
+  const htmlEnv = buildQuotaBannerHtml(
+    { status: 'failed', failureReason: 'quota', projectPath: '/repo-a', projectName: 'repo-a' },
+    opts({ status: 'ok', global: 'standard', envOverride: 'standard', projects: {} }),
+  );
+  assert.doesNotMatch(htmlEnv, /btn-quota-switch-solo/);
+  assert.doesNotMatch(htmlEnv, /已处于 AGY Solo/);
 });

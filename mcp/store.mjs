@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { detectFailureReason, parseCodexLog } from './log-parser.mjs';
 import { clearRunRecords, readJsonRecord, readRunLogs } from './run-log-loader.mjs';
 
 const RUN_ID_RE = /^[A-Za-z0-9._-]+$/;
@@ -913,19 +914,7 @@ function pickTitle(record, projectName) {
 function buildRunSummary(record, nowMs, load, includeDetail = false) {
   const effectiveStatus = deriveEffectiveStatus(record);
   const log = load(record, effectiveStatus, includeDetail);
-  const parsed = log.parsed ?? {
-    header: { workdir: '', model: '', sandbox: '', effort: '', sessionId: '' },
-    phase: effectiveStatus === 'running' ? 'starting' : effectiveStatus,
-    currentActivity:
-      effectiveStatus === 'running'
-        ? 'Starting Codex worker…'
-        : effectiveStatus === 'stale'
-          ? 'Process exited unexpectedly'
-          : '',
-    commandCount: 0,
-    editedFiles: [],
-    tokensUsed: null,
-  };
+  const parsed = log.parsed ?? parseCodexLog({});
 
   const effectiveCwd = parsed.header.workdir || record.cwd || '';
   const effectiveModel = record.model || parsed.header.model || '';
@@ -956,8 +945,11 @@ function buildRunSummary(record, nowMs, load, includeDetail = false) {
     groupTitle = conversationTitle || projectName || `Session ${conversationId.slice(0, 8)}`;
   }
 
-  let activity = parsed.currentActivity;
-  if (effectiveStatus === 'ok') {
+  let failureReason = '';
+  let activity = log.parsed?.currentActivity ?? '';
+  if (effectiveStatus === 'running') {
+    activity = parsed.currentActivity;
+  } else if (effectiveStatus === 'ok') {
     activity =
       parsed.editedFiles.length > 0
         ? `Completed · ${parsed.editedFiles.length} file${parsed.editedFiles.length === 1 ? '' : 's'} touched`
@@ -967,7 +959,14 @@ function buildRunSummary(record, nowMs, load, includeDetail = false) {
   } else if (effectiveStatus === 'interrupted') {
     activity = `Interrupted (exit ${record.exitCode ?? '—'})`;
   } else if (effectiveStatus === 'failed') {
-    activity = `Failed (exit ${record.exitCode ?? '—'})`;
+    if (!Object.hasOwn(record, 'failureReason')) {
+      failureReason = detectFailureReason(parsed.tailLines);
+    } else if (typeof record.failureReason === 'string') {
+      failureReason = record.failureReason.trim();
+    }
+    activity = failureReason === 'quota'
+      ? 'Quota / rate limit reached'
+      : `Failed (exit ${record.exitCode ?? '—'})`;
   } else if (effectiveStatus === 'stale') {
     activity = 'Stopped unexpectedly (no live process)';
   }
@@ -996,6 +995,7 @@ function buildRunSummary(record, nowMs, load, includeDetail = false) {
       groupKind,
       sessionId: effectiveSession,
       status: effectiveStatus,
+      failureReason,
       phase: effectiveStatus === 'running' ? parsed.phase : effectiveStatus,
       exitCode: record.exitCode ?? null,
       tokensUsed: effectiveTokens,

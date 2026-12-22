@@ -12,12 +12,37 @@ export const DESIGN_DIRECTOR_MODES = ['auto', 'codex', 'antigravity', 'subagent'
 
 export const ROLE_PREFS_STRINGS = {
   en: {
+    roleStandardName: 'Standard',
+    roleStandardAgy: 'Frontend',
+    roleStandardCodex: 'Backend',
+    roleStandardDesc: 'Antigravity leads frontend & visual polish; Codex leads backend & logic',
+    roleSwappedName: 'Swapped',
+    roleSwappedAgy: 'Backend',
+    roleSwappedCodex: 'Frontend',
+    roleSwappedDesc: 'Codex leads frontend & UI design; Antigravity leads backend & QA',
+    roleSupervisorName: 'Supervisor',
+    roleSupervisorAgy: 'Supervise & QA',
+    roleSupervisorCodex: 'Full stack',
+    roleSupervisorDesc: 'Codex builds full-stack milestones; Antigravity supervises & verifies (saves AGY quota)',
+    roleSupervisorChoiceSub: 'Antigravity Supervise & QA · Codex Full stack (saves AGY quota)',
+    roleCodexLeadName: 'Codex Lead',
+    roleCodexLeadAgy: 'Full stack',
+    roleCodexLeadCodex: 'Architecture',
+    roleCodexLeadDesc: 'Antigravity writes all code; Codex only leads architecture & review (saves Codex quota)',
+    roleCodexLeadChoiceSub: 'Antigravity Full stack · Codex Architecture & Review (saves Codex quota)',
     roleSoloName: 'AGY Solo',
     roleSoloAgy: 'Full stack',
     roleSoloCodex: 'Standby',
-    roleSoloDesc: 'Antigravity runs full-stack with fresh subagent planning & review; zero Codex calls',
-    roleSoloChoiceSub: 'Antigravity full stack · Subagent blind plan & review (no Codex)',
+    roleSoloDesc: 'Antigravity full-stack + fresh subagent planning & review; zero Codex calls (quota fallback; one-off Codex review anytime)',
+    roleSoloChoiceSub: 'Zero Codex calls · Quota fallback (one-off Codex review anytime)',
     roleExitSoloTitle: (target) => `Exit Solo and switch back to ${target}`,
+    activityQuotaLimit: 'Quota / rate limit reached',
+    quotaBannerText: 'Codex quota or rate limit reached — avoid retrying. Switch to AGY Solo to keep shipping, then invoke Codex for a final review once quota resets.',
+    quotaSwitchProjectSoloBtn: (name) => `Switch ${name} to AGY Solo`,
+    quotaSwitchGlobalSoloBtn: 'Switch global role to AGY Solo',
+    quotaChooseScopeBtn: 'Choose role scope',
+    quotaAlreadySoloProjectHint: (name) => `${name} is already on AGY Solo — implicit Codex calls are blocked.`,
+    quotaAlreadySoloGlobalHint: 'Global role is already on AGY Solo — implicit Codex calls are blocked.',
     roleAddProject: 'Add project path',
     roleAddProjectTitle: 'Add project for role scope',
     roleAddProjectHint: 'Enter an absolute repository path to configure a project-specific role (including Solo).',
@@ -39,12 +64,37 @@ export const ROLE_PREFS_STRINGS = {
     toastDirectorFailed: (m) => `Preference update failed: ${m}`,
   },
   zh: {
+    roleStandardName: '标准分工',
+    roleStandardAgy: '前端',
+    roleStandardCodex: '后端',
+    roleStandardDesc: 'Antigravity 主写前端与视觉，Codex 主写后端与纯逻辑',
+    roleSwappedName: '角色互换',
+    roleSwappedAgy: '后端',
+    roleSwappedCodex: '前端',
+    roleSwappedDesc: 'Codex 主写前端与视觉设计，Antigravity 负责后端与实屏验收',
+    roleSupervisorName: 'Codex 全托管',
+    roleSupervisorAgy: '总控验收',
+    roleSupervisorCodex: '全栈编码',
+    roleSupervisorDesc: 'Codex 按里程碑全栈编码，Antigravity 总控验收（省 AGY 额度）',
+    roleSupervisorChoiceSub: 'Antigravity 总控验收 · Codex 全栈编码（省 AGY 额度）',
+    roleCodexLeadName: 'AGY 全栈主写',
+    roleCodexLeadAgy: '全栈编码',
+    roleCodexLeadCodex: '架构终审',
+    roleCodexLeadDesc: 'Antigravity 全栈编码，Codex 仅做架构提案与终审（省 Codex 额度）',
+    roleCodexLeadChoiceSub: 'Antigravity 全栈编码 · Codex 架构与终审（省 Codex 额度）',
     roleSoloName: 'AGY Solo',
     roleSoloAgy: '全栈实现',
     roleSoloCodex: '待命',
-    roleSoloDesc: 'Antigravity 全栈实现并由干净子代理负责双盲规划与终审，零调 Codex',
-    roleSoloChoiceSub: 'Antigravity 全栈 · 子代理双盲规划与终审（零调 Codex）',
+    roleSoloDesc: 'Antigravity 全栈 + 干净子代理规划/终审，零调 Codex（没额度兜底，可随时单次点名终审）',
+    roleSoloChoiceSub: '零调 Codex · 没额度兜底，可按需单次点名终审',
     roleExitSoloTitle: (target) => `退出 Solo 并切回「${target}」`,
+    activityQuotaLimit: '额度 / 限流已达上限',
+    quotaBannerText: '检测到 Codex 额度或速率已达上限，请勿反复重试。可先切换至 AGY Solo 继续开发，额度恢复后再单次点名小柯终审。',
+    quotaSwitchProjectSoloBtn: (name) => `将「${name}」切至 AGY Solo`,
+    quotaSwitchGlobalSoloBtn: '将全局切至 AGY Solo',
+    quotaChooseScopeBtn: '选择角色范围',
+    quotaAlreadySoloProjectHint: (name) => `「${name}」已处于 AGY Solo，隐式 Codex 调用已拦截。`,
+    quotaAlreadySoloGlobalHint: '全局已处于 AGY Solo，隐式 Codex 调用已拦截。',
     roleAddProject: '添加项目路径',
     roleAddProjectTitle: '添加项目到角色范围',
     roleAddProjectHint: '输入绝对仓库路径，即可为从未调过 Codex 的新项目单独配置角色（如 Solo）。',
@@ -87,7 +137,7 @@ export function getRoleMeta(profile, dict) {
       agy: dict.roleSupervisorAgy,
       codex: dict.roleSupervisorCodex,
       desc: dict.roleSupervisorDesc,
-      choiceSub: `Antigravity ${dict.roleSupervisorAgy} · Codex ${dict.roleSupervisorCodex}`,
+      choiceSub: dict.roleSupervisorChoiceSub || `Antigravity ${dict.roleSupervisorAgy} · Codex ${dict.roleSupervisorCodex}`,
     };
   }
   if (profile === 'codex-lead') {
@@ -96,7 +146,7 @@ export function getRoleMeta(profile, dict) {
       agy: dict.roleCodexLeadAgy,
       codex: dict.roleCodexLeadCodex,
       desc: dict.roleCodexLeadDesc,
-      choiceSub: `Antigravity ${dict.roleCodexLeadAgy} · Codex ${dict.roleCodexLeadCodex}`,
+      choiceSub: dict.roleCodexLeadChoiceSub || `Antigravity ${dict.roleCodexLeadAgy} · Codex ${dict.roleCodexLeadCodex}`,
     };
   }
   if (profile === 'solo') {
@@ -187,6 +237,54 @@ export function resolveScopeRole(roleData, scope, dict, pendingPreview = null) {
     activeProfile: effectiveProfile,
     scopeLabel,
     knownProjects: known,
+  };
+}
+
+function normalizeQuotaScopePath(rawPath) {
+  const trimmed = String(rawPath || '').trim();
+  if (!trimmed.startsWith('/') || trimmed === '(session default)') return '';
+  return trimmed.length > 1 ? trimmed.replace(/\/+$/, '') : trimmed;
+}
+
+export function resolveQuotaBannerTarget(detail, roleData, dict) {
+  if (!detail || !roleData) return null;
+  const targetPath = normalizeQuotaScopePath(detail.projectPath || detail.cwd);
+  const projects = roleData.projects && typeof roleData.projects === 'object' ? roleData.projects : {};
+  const projectKeys = Object.keys(projects);
+  const known = Array.isArray(roleData.knownProjects) ? roleData.knownProjects : [];
+
+  if (targetPath) {
+    let matchedPrefix = '';
+    for (const key of projectKeys) {
+      const normKey = normalizeQuotaScopePath(key);
+      if (normKey && (targetPath === normKey || targetPath.startsWith(`${normKey}/`))) {
+        if (normKey.length > matchedPrefix.length) matchedPrefix = key;
+      }
+    }
+    const exactKnown = known.find((p) => normalizeQuotaScopePath(p.path) === targetPath);
+    const scope = matchedPrefix || exactKnown?.path || targetPath;
+    const ctx = resolveScopeRole(roleData, scope, dict);
+    const label = ctx.scopeLabel || scope.split('/').filter(Boolean).pop() || scope;
+    return {
+      mode: 'project',
+      scope,
+      label,
+      ctx,
+      canSwitchSolo: (ctx.status || 'ok') === 'ok' && !ctx.envOverride && ctx.activeProfile !== 'solo',
+      alreadySolo: ctx.activeProfile === 'solo',
+    };
+  }
+
+  const ctx = resolveScopeRole(roleData, '__global__', dict);
+  const hasProjectOverrides = projectKeys.length > 0;
+  return {
+    mode: hasProjectOverrides ? 'ambiguous' : 'global',
+    scope: hasProjectOverrides ? '' : '__global__',
+    label: '',
+    ctx,
+    canSwitchSolo: !hasProjectOverrides && (ctx.status || 'ok') === 'ok' && !ctx.envOverride && ctx.activeProfile !== 'solo',
+    chooseScope: hasProjectOverrides && (ctx.status || 'ok') === 'ok' && !ctx.envOverride,
+    alreadySolo: !hasProjectOverrides && ctx.activeProfile === 'solo',
   };
 }
 

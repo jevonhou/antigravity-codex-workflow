@@ -6,7 +6,7 @@ import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-import { parseCodexLog, readBoundedFile, stripShellWrapper } from '../mcp/log-parser.mjs';
+import { detectFailureReason, parseCodexLog, readBoundedFile, stripShellWrapper } from '../mcp/log-parser.mjs';
 import {
   clearFinishedRuns,
   getPresetsSnapshot,
@@ -102,6 +102,113 @@ test('parseCodexLog extracts header, exec timeline, touched files, and tokens wh
   assert.equal(parsed.events[0].duration, '420ms');
   assert.ok(!parsed.tailLines.some((line) => line.includes('PostToolUse')));
   assert.ok(!parsed.tailLines.some((line) => line.includes('codex_models_manager')));
+});
+
+test('the wrapper and monitor attribute only the terminal Codex diagnostic', (t) => {
+  const dir = makeTempDir();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const log = path.join(dir, 'codex.log');
+  function check(text, expected) {
+    const { tailLines } = parseCodexLog({ tail: text });
+    assert.equal(detectFailureReason(tailLines), expected, text);
+    fs.writeFileSync(log, text);
+    const reason = execFileSync('bash', ['-eu', '-c', [
+      'source skills/codex-worker/scripts/run_state.sh',
+      'LOG_FILE="$1"',
+      'if log_has_quota_error; then printf quota; fi',
+    ].join('\n'), 'bash', log], { cwd: REPO_ROOT, encoding: 'utf8' });
+    assert.equal(reason, expected, text);
+  }
+  for (const line of [
+    '{"error":{"type":"usage_limit_reached"}}', '{"message":"Rate limit exceeded."}',
+    'insufficient_quota', 'RATE_LIMIT_EXCEEDED',
+    'You exceeded your current quota.', "You've hit your usage limit", 'You reached your usage limit',
+    'Your usage limit has been reached', 'Billing hard limit reached', '429 Too Many Requests',
+    'HTTP 429 (Too Many Requests)', 'Request failed with status code 429', 'status: 429',
+    'Rate limit reached for model on tokens per min (TPM)', 'API error: {"code":"insufficient_quota"}',
+    'ERROR: Rate limit exceeded. Please retry later.', 'ERROR: request failed with status 429',
+    'Error: unexpected status 429', 'user\nHTTP 401\nOpenAI error: HTTP 429',
+    'exec\npwd\nCodex error: request failed\n{"error":{"code":"insufficient_quota"}}',
+    'Fatal: request failed\n{\n  "error": {\n    "type": "usage_limit_reached"\n  }\n}',
+    '{\n  "error": {\n    "type": "usage_limit_reached"\n  }\n}',
+    'ERROR: request failed\n  Rate limit exceeded. Please retry later.',
+    'API error:\nRate limit exceeded. Please retry later.',
+    'ERROR: HTTP 429\n{"message":"Please retry later."}',
+    'ERROR: HTTP 429\n' + '[hook-noise] retry\n'.repeat(90),
+    'exec\n' + 'output\n'.repeat(90) + 'ERROR: request failed with status 429',
+    'ERROR: 401 Unauthorized\nERROR: HTTP 429\n[mcp-noise] error\n\n[hook-noise] error',
+    "You've hit your usage limit\none\ntwo\n+ diff\nthree\nfour",
+  ]) {
+    check(line, 'quota');
+  }
+  for (const text of [
+    'user\nHTTP 429 usage_limit_reached\nERROR: 401 Unauthorized',
+    'user\nHTTP 429 usage_limit_reached',
+    'exec\ncat fixture.json\n succeeded in 1ms:\n{"error":{"code":"insufficient_quota"}}\nconnection lost',
+    'ERROR: MCP server demo returned HTTP 429\nERROR: 401 Unauthorized',
+    'ERROR: MCP tool demo returned HTTP 429', 'MCP server demo: HTTP 429',
+    'ERROR: MCP server demo failed\nstatus: 429',
+    'ERROR: MCP server demo failed\n{"error":{"code":"insufficient_quota"}}',
+    'exec\n' + 'output\n'.repeat(65) + '{"error":{"code":"insufficient_quota"}}\nconnection lost',
+    'user\n' + 'prompt\n'.repeat(90) + 'HTTP 429\nconnection lost',
+    'file update\nM test.js\nHTTP 429', 'diff --git a/x b/x\n usage_limit_reached',
+    'ERROR: HTTP 429\nError: 401 Unauthorized', 'ERROR: HTTP 429\n{"error":{"code":"unauthorized"}}',
+    'exec\npwd\nERROR: HTTP 429\n{"error":{"code":"unauthorized"}}',
+    'noise\n'.repeat(58) + 'ERROR: HTTP 429\n{"error":{"code":"unauthorized"}}',
+    '{"message":"HTTP 429"}\n{"message":"401 Unauthorized"}',
+    'ERROR: 401 Unauthorized\nHTTP 429 from unrelated output',
+    '[mcp-noise] HTTP 429\n[hook-noise] HTTP 429\ncodex_models_manager::cache: HTTP 429\nrmcp::http: HTTP 429',
+    'HTTP 429\none\ntwo\nthree\nfour\nfive',
+  ]) {
+    check(text, '');
+  }
+  for (const marker of ['exec', 'thinking', 'codex', 'tokens used']) {
+    check('ERROR: HTTP 429\n' + marker + '\nconnection lost', '');
+  }
+  for (const line of [
+    ' + HTTP 429', '+ERROR: unexpected status 429 Too Many Requests', '- error: usage_limit_reached',
+    '- usage_limit_reached', 'const msg = "Rate limit reached";',
+    'assert.equal(error.code, "insufficient_quota")', '// status: 429', 'HTTP 4290',
+    'test_rate_limit_exceeded', 'AssertionError: expected status 429', 'quota check failed',
+    "rg 'usage_limit_reached'", "'HTTP 429'", 'response: { status: 429 }',
+  ]) {
+    check(line, '');
+  }
+});
+
+test('store prefers recorded failure reasons and checks old logs only for failed runs', (t) => {
+  const dir = makeTempDir();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const quotaLog = 'ERROR: unexpected status 429 Too Many Requests';
+  const cases = [
+    ['recorded', 'failed', 'quota', '', 'quota'],
+    ['other', 'failed', ' network ', quotaLog, 'network'],
+    ['legacy', 'failed', undefined, quotaLog, 'quota'],
+    ['empty', 'failed', '', 'ERROR: usage_limit_reached', ''],
+    ['whitespace', 'failed', '  ', quotaLog, ''],
+    ['malformed', 'failed', null, quotaLog, ''],
+    ['mixed', 'failed', undefined, quotaLog + '\nERROR: 401 Unauthorized', ''],
+    ['ordinary', 'failed', undefined, '+ HTTP 429\n- usage_limit_reached\nTests failed', ''],
+    ['ok', 'ok', undefined, quotaLog, ''],
+    ['interrupted', 'interrupted', 'quota', quotaLog, ''],
+    ['running', 'running', 'quota', quotaLog, ''],
+  ];
+  for (const [runId, status, failureReason, log] of cases) {
+    const logFile = log && path.join(dir, runId + '.log');
+    if (log) fs.writeFileSync(logFile, log);
+    fs.writeFileSync(path.join(dir, runId + '.json'), JSON.stringify({
+      version: 1, runId, status, failureReason, logFile, exitCode: status === 'failed' ? 17 : null,
+    }));
+  }
+  const { runs } = listRuns(dir);
+  for (const [id, status, , , expected] of cases) {
+    const summary = runs.find(run => run.runId === id);
+    assert.equal(summary.failureReason, expected, id);
+    assert.equal(getRunDetail(dir, id).failureReason, expected, id);
+    if (status === 'failed') {
+      assert.equal(summary.currentActivity, expected === 'quota' ? 'Quota / rate limit reached' : 'Failed (exit 17)', id);
+    }
+  }
 });
 
 test('readBoundedFile slices large files without loading entire payload', () => {

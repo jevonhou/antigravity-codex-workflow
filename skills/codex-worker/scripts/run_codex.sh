@@ -733,12 +733,13 @@ main() {
   [[ -z "$PENDING_SIGNAL" ]] || terminate_child "$PENDING_SIGNAL"
   write_state_file "running" "" ""
   if wait "$CHILD_PID"; then
-    EXIT_CODE=0
+    CODEX_EXIT_CODE=0
   else
-    EXIT_CODE=$?
+    CODEX_EXIT_CODE=$?
   fi
   CHILD_PID=""
 
+  EXIT_CODE="$CODEX_EXIT_CODE"
   deliver_report
   finish_review
   FINAL_STATUS="$([[ $EXIT_CODE -eq 0 ]] && echo "ok" || echo "failed")"

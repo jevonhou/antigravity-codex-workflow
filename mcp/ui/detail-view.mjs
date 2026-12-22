@@ -19,6 +19,31 @@ import {
   noteStreamProgress,
 } from './message-stream-state.mjs';
 
+import { resolveQuotaBannerTarget } from './role-prefs.mjs';
+
+export function buildQuotaBannerHtml(detail, { roleData, roleSaving, dict, escapeHtml }) {
+  if (detail?.status !== 'failed' || detail?.failureReason !== 'quota') return '';
+  const target = resolveQuotaBannerTarget(detail, roleData, dict);
+  let actionHtml = '';
+  if (target?.canSwitchSolo) {
+    const btnLabel = target.mode === 'project'
+      ? dict.quotaSwitchProjectSoloBtn(target.label)
+      : dict.quotaSwitchGlobalSoloBtn;
+    actionHtml = `<button type="button" class="quota-banner-btn" id="btn-quota-switch-solo" data-quota-solo-scope="${escapeHtml(target.scope)}" ${roleSaving ? 'disabled' : ''}>${escapeHtml(btnLabel)}</button>`;
+  } else if (target?.chooseScope) {
+    actionHtml = `<button type="button" class="quota-banner-btn" id="btn-role-menu" ${roleSaving ? 'disabled' : ''}>${escapeHtml(dict.quotaChooseScopeBtn)}</button>`;
+  } else if (target?.alreadySolo) {
+    const hint = target.mode === 'project'
+      ? dict.quotaAlreadySoloProjectHint(target.label)
+      : dict.quotaAlreadySoloGlobalHint;
+    actionHtml = `<span class="quota-banner-state">${escapeHtml(hint)}</span>`;
+  }
+  return `<div class="quota-banner" role="alert">
+        <span class="quota-banner-text">${escapeHtml(dict.quotaBannerText)}</span>
+        ${actionHtml}
+      </div>`;
+}
+
 export function resolveDetailLanding(detail, preferredTab) {
   if (preferredTab) {
     return {
@@ -61,6 +86,8 @@ export function renderDetailView({
   renderSimpleMarkdown,
   icon,
   waveHtml,
+  roleData,
+  roleSaving,
 }) {
   const rail = document.getElementById('rail');
   const feed = document.getElementById('feed');
@@ -133,6 +160,7 @@ export function renderDetailView({
   ];
 
   const canAttach = Boolean(state.hostCapabilities?.updateModelContext);
+  const quotaBannerHtml = buildQuotaBannerHtml(detail, { roleData, roleSaving, dict, escapeHtml });
   const copyLabel =
     state.detailTab === 'report' && detail.report
       ? dict.copyReport
@@ -179,6 +207,7 @@ export function renderDetailView({
           )
           .join('')}
       </div>
+      ${quotaBannerHtml}
       <div class="metrics mobile-only">
         <div><span>${escapeHtml(dict.metricElapsed)}</span><b data-live-dur="${escapeHtml(detail.runId)}">${escapeHtml(durStr)}</b></div>
         <div><span>${escapeHtml(dict.metricTokens)}</span><b>${escapeHtml(tokStr)}</b></div>

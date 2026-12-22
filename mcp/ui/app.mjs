@@ -110,22 +110,6 @@ const STRINGS = {
     roleEnvMenuNote: (name) =>
       `CODEX_WORKER_ROLE overrides active runs to ${name}. Changes below update persisted disk defaults only.`,
     roleSavedEnvHint: (saved, active) => `Saved ${saved} on disk (ENV keeps runs on ${active})`,
-    roleStandardName: 'Standard',
-    roleStandardAgy: 'Frontend',
-    roleStandardCodex: 'Backend',
-    roleStandardDesc: 'Antigravity leads frontend & visual polish; Codex leads backend & logic',
-    roleSwappedName: 'Swapped',
-    roleSwappedAgy: 'Backend',
-    roleSwappedCodex: 'Frontend',
-    roleSwappedDesc: 'Codex leads frontend & UI design; Antigravity leads backend & QA',
-    roleSupervisorName: 'Supervisor',
-    roleSupervisorAgy: 'Supervise & QA',
-    roleSupervisorCodex: 'Full stack',
-    roleSupervisorDesc: 'Codex implements full-stack milestones; Antigravity audits & verifies',
-    roleCodexLeadName: 'Codex Lead',
-    roleCodexLeadAgy: 'Full stack',
-    roleCodexLeadCodex: 'Architecture',
-    roleCodexLeadDesc: 'Antigravity writes all code; Codex leads architecture, contracts & review',
     ...ROLE_PREFS_STRINGS.en,
     ...STREAM_STRINGS.en,
     toastRoleUpdated: (name) => `${name} · applies to next run`,
@@ -296,22 +280,6 @@ const STRINGS = {
     roleEnvMenuNote: (name) =>
       `当前受 CODEX_WORKER_ROLE 覆盖，实际执行固定为「${name}」；下方仅更新磁盘默认配置。`,
     roleSavedEnvHint: (saved, active) => `已保存「${saved}」（环境变量仍固定为「${active}」）`,
-    roleStandardName: '标准分工',
-    roleStandardAgy: '前端',
-    roleStandardCodex: '后端',
-    roleStandardDesc: 'Antigravity 主写前端与视觉，Codex 主写后端与纯逻辑',
-    roleSwappedName: '角色互换',
-    roleSwappedAgy: '后端',
-    roleSwappedCodex: '前端',
-    roleSwappedDesc: 'Codex 主写前端与视觉设计，Antigravity 负责后端与实屏验收',
-    roleSupervisorName: 'Codex 全托管',
-    roleSupervisorAgy: '总控验收',
-    roleSupervisorCodex: '全栈编码',
-    roleSupervisorDesc: 'Codex 按里程碑全栈编码，Antigravity 负责总控与验收',
-    roleCodexLeadName: 'AGY 全栈主写',
-    roleCodexLeadAgy: '全栈编码',
-    roleCodexLeadCodex: '架构终审',
-    roleCodexLeadDesc: 'Antigravity 全栈编码，Codex 负责架构提案、契约与终审',
     ...ROLE_PREFS_STRINGS.zh,
     ...STREAM_STRINGS.zh,
     toastRoleUpdated: (name) => `${name} · 下一任务生效`,
@@ -1007,7 +975,10 @@ function localizedActivity(run, dict = t()) {
     return parts.length ? parts.join(' · ') : dict.activityCompleted;
   }
   if (run.status === 'interrupted') return dict.activityInterrupted(run.exitCode ?? '—');
-  if (run.status === 'failed') return dict.activityFailed(run.exitCode ?? '—');
+  if (run.status === 'failed') {
+    if (run.failureReason === 'quota') return dict.activityQuotaLimit;
+    return dict.activityFailed(run.exitCode ?? '—');
+  }
   if (run.status === 'stale') return dict.activityStale;
   const raw = String(run.currentActivity || '').trim();
   if (raw) return raw;
@@ -1240,6 +1211,7 @@ function computeRenderFingerprint() {
       ? {
           id: state.selectedDetail.runId,
           status: state.selectedDetail.status,
+          failureReason: state.selectedDetail.failureReason || '',
           model: state.selectedDetail.model,
           effort: state.selectedDetail.effort,
           sandbox: state.selectedDetail.sandbox,
@@ -1276,6 +1248,7 @@ function computeRenderFingerprint() {
     runs: (state.snapshot.runs || []).map((r) => ({
       id: r.runId,
       status: r.status,
+      fr: r.failureReason || '',
       title: r.title,
       model: r.model,
       effort: r.effort,
@@ -1998,6 +1971,9 @@ function buildContextSnippet(detail) {
   const header = [
     `Codex Worker Run: ${detail.title}`,
     `Status: ${detail.status} | Mode: ${detail.mode} | Model: ${detail.model || 'default'}`,
+    detail.status === 'failed' && detail.failureReason === 'quota'
+      ? 'Failure reason: quota / rate limit reached (consider switching to solo or using a fresh read-only subagent)'
+      : '',
     detail.projectPath && detail.projectPath !== detail.cwd ? `Project: ${detail.projectPath}` : '',
     detail.cwd ? `Workdir: ${detail.cwd}` : '',
     detail.editedFiles?.length
@@ -2406,6 +2382,8 @@ function renderDetailBoard(dict, { fromPoll = false } = {}) {
     renderSimpleMarkdown,
     icon,
     waveHtml: WAVE_HTML,
+    roleData: getRoleData(),
+    roleSaving: state.roleSaving,
   });
 }
 
@@ -2975,6 +2953,11 @@ document.addEventListener('click', (ev) => {
     return;
   }
   if (id === 'btn-role-swap') return enqueueRoleMutation({ swap: true }, { animateSwap: true });
+  if (id === 'btn-quota-switch-solo') {
+    const scopeOverride = btn.getAttribute('data-quota-solo-scope');
+    if (!scopeOverride) return openRolesSheet();
+    return enqueueRoleMutation({ profile: 'solo' }, { scopeOverride });
+  }
   if (id === 'btn-role-menu') return openRolesSheet();
   if (id === 'btn-role-scope' || id === 'btn-sheet-role-scope') {
     return openRoleScopePopover(btn);

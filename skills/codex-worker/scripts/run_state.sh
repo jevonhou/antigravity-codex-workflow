@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Sourced by run_codex.sh. Record run metadata and deliver the final report.
 
+FAILURE_REASON=""
+
 iso_utc_now() {
   date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || printf ''
 }
@@ -268,6 +270,7 @@ write_state_file() {
     printf '  "sessionId": "%s",\n' "$(json_escape "$state_session")"
     printf '  "tokensUsed": %s,\n' "$tokens_json"
     printf '  "status": "%s",\n' "$(json_escape "$run_status")"
+    printf '  "failureReason": "%s",\n' "$FAILURE_REASON"
     printf '  "exitCode": %s,\n' "$exit_json"
     printf '  "startedAt": "%s",\n' "$(json_escape "$STARTED_AT")"
     printf '  "updatedAt": "%s",\n' "$(json_escape "$now_ts")"
@@ -281,13 +284,85 @@ write_state_file() {
   fi
 }
 
+# Keep these patterns in sync with detectFailureReason in mcp/log-parser.mjs.
+log_has_quota_error() (
+  shopt -s nocasematch
+  local LC_ALL=C raw line in_content=0 collecting=0 diagnostic="" json
+  local -a lines=() bare=()
+  local quota='usage_limit_reached|insufficient_quota|rate_limit_exceeded|exceeded your current quota|(hit|reached) your usage limit|usage limit has been reached|billing hard limit|rate limit (reached|exceeded)'
+  local rate='429 too many requests|http 429|status( code)?( +|:[[:space:]]*)429'
+  local signal="(^|[^[:alnum:]_])($quota|$rate)([^[:alnum:]_]|$)"
+  local noise='^[[:space:]]*($|\[(mcp|hook)-noise\]|hook:|codex_models_manager|rmcp::|[0-9]{4}-[0-9]{2}-[0-9]{2}T[^[:space:]]+[[:space:]]+(ERROR|WARN|INFO|DEBUG)[[:space:]]+(codex_|rmcp::))'
+  local resume='^(thinking|codex|tokens used)$'
+  local content='^((user|exec)$|(file update|apply patch|diff)( |$)|patch: completed|@@ )'
+  local mcp='(^|[^[:alnum:]_])r?mcp([^[:alnum:]]|$)'
+  local prefix='^((api|openai|codex) )?(error|fatal):'
+  local error_json='^\{[[:space:]]*($|"(error|code|type|message|status)"[[:space:]]*:)'
+  local message_json='^\{[[:space:]]*"message"[[:space:]]*:'
+  local detail='^(\{?[[:space:]]*"(error|type|code|message|status)"[[:space:]]*:|(details?|message|code|type|status( code)?|body|caused by):)'
+  local source='^([+#*/>|-]|(const|let|var|return|throw|assert|expect|test|it|assertionerror|expected|received)[^[:alnum:]_]|[0-9]+[[:space:]]*[:|])'
+  source+="|[={\"\`]|[[:alnum:]_]\\(|(^|[^[:alnum:]_])'"
+  # Match MAX_TAIL_LINES after noise filtering. A full window may start inside tool output.
+  while IFS= read -r raw || [[ -n "$raw" ]]; do
+    lines+=("$raw")
+  done < <(grep -aEiv -- "$noise" "$LOG_FILE" | tail -n 60)
+  [[ "${#lines[@]}" -gt 0 ]] || return 1
+  [[ "${#lines[@]}" -lt 60 ]] || in_content=1
+  for raw in "${lines[@]}"; do
+    line="${raw#"${raw%%[![:space:]]*}"}"
+    line="${line%"${line##*[![:space:]]}"}"
+    if [[ "$line" =~ $resume || "$line" =~ $content ]]; then
+      in_content=0
+      [[ "$line" =~ $content ]] && in_content=1
+      diagnostic=""
+      collecting=0
+      bare=()
+      continue
+    fi
+    if [[ "$line" =~ $mcp ]]; then
+      in_content=1
+      collecting=0
+      continue
+    fi
+
+    # A CLI error may follow tool output directly. JSON in the output itself is untrusted.
+    json=0
+    if [[ "$in_content" -eq 0 && "$raw" =~ $error_json ]]; then
+      # A message object directly below an open error belongs to that error.
+      [[ "$collecting" -eq 1 && "$raw" =~ $message_json ]] || json=1
+    fi
+    if [[ "$raw" =~ $prefix || "$json" -eq 1 ]]; then
+      in_content=0
+      diagnostic="$line"
+    elif [[ "$collecting" -eq 1 && ( "$line" == '{' || "$line" =~ $detail ||
+            ( ( "$raw" =~ ^[[:space:]] || "$diagnostic" == *: ) && ! "$line" =~ $source ) ) ]]; then
+      diagnostic+=$'\n'"$line"
+    else
+      collecting=0
+      if [[ "$in_content" -eq 0 && -z "$diagnostic" && ! "$line" =~ $source ]]; then
+        bare+=("$line")
+        if [[ "${#bare[@]}" -gt 5 ]]; then bare=("${bare[@]:1}"); fi
+      fi
+      continue
+    fi
+    collecting=1
+    [[ "$line" == *'}' ]] && collecting=0
+  done
+  local IFS=$'\n'
+  [[ "${diagnostic:-${bare[*]:-}}" =~ $signal ]]
+)
+
 extract_log_metadata() {
   EXTRACTED_SESSION=""
   EXTRACTED_TOKENS=""
+  FAILURE_REASON=""
   local extracted_workdir=""
   REPORT_CWD="${EXEC_CWD:-${CWD:-$(pwd -P)}}"
 
   if [[ "$LOG_READY" -eq 1 && -f "$LOG_FILE" ]]; then
+    if [[ "$TERMINATING" -eq 0 && "$FINAL_STATUS" == failed && "$CODEX_EXIT_CODE" -ne 0 ]] && log_has_quota_error; then
+      FAILURE_REASON="quota"
+    fi
     EXTRACTED_SESSION="$(grep -m1 '^session id:' "$LOG_FILE" | sed 's/^session id:[[:space:]]*//' || true)"
     extracted_workdir="$(grep -m1 '^workdir:' "$LOG_FILE" | sed 's/^workdir:[[:space:]]*//' || true)"
     EXTRACTED_TOKENS="$(awk '
@@ -334,6 +409,10 @@ emit_report() {
   local report_cwd="$REPORT_CWD"
 
   echo "status: $status_label (exit $exit_code)"
+  if [[ "$status_label" == failed && "$FAILURE_REASON" == quota ]]; then
+    echo "failure_reason: quota"
+    echo "fallback_hint: Codex quota/rate limit reached — do not retry blindly; switch to solo (--set-role solo, or --set-role solo --scope project --cwd <repo> if a project override exists) or use a fresh zero-context read-only subagent, then optionally invoke Codex via --role standard once quota resets."
+  fi
   echo "mode: $MODE"
   report_review
   printf 'role: %s (%s)\n' "$ROLE" "$ROLE_SOURCE"

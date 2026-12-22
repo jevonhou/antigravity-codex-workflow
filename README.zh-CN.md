@@ -77,6 +77,8 @@
   *(不用你手动拆前后端：系统按当前生效角色自动分工——默认标准分工，随时可在 Codex Monitor 侧栏一键互换让 Codex 主写前端界面或全栈里程碑，全程锁死契约并附带防过度防御护栏。)*
 - **省 Antigravity 额度 / 总控推进多里程碑**：*“今天省点额度，你当总控监督，按顺序推进就行。”*
   *(不用提 Codex：自动切入 **Codex 全托管（`supervisor` / Supervisor Mode）**——Antigravity 原则上不写业务代码，复杂项先走双盲定契约，Codex 后台跑里程碑 N 时同步只读摸底 N+1 形成零冲突流水线，每单交回逐一审 Diff、跑宿主实测与视觉实看验收，并按 `review.md` 两档节奏执行干净只读终审——核心/跨层里程碑签核后再写 N+1，最终绑定精确待提交/待推送快照放行。)*
+- **省 Codex 额度，或 Codex 彻底没额度 / 限流时继续推进**：*“省点小柯额度，代码你全写，只让它做架构和终审”*（**AGY 全栈主写** `codex-lead`），或 *“小柯没额度了，先切 Solo 你自己干，等额度恢复最后再让它审一轮”*（**AGY Solo** `solo`）。
+  *(在 **`codex-lead`** 下，Antigravity 负责全栈编码，把 Codex 额度全留给最高杠杆的架构规划与独立终审；在 **`solo`** 下，`run_codex.sh` 会机械拦截所有隐式 Codex 调用，由干净零上下文子代理接管双盲规划与终审，并且随时支持你一句话单次点名唤醒 Codex 做最终复核（不改磁盘配置）。一旦运行撞上 Codex 额度/429 限流，`run_codex.sh` 会自动标出 `failure_reason: quota` 与降级指引，Codex Monitor 详情页也会弹出**一键切换至 AGY Solo**横幅。)*
 - **改完一大片怕有坑**：*“刚改完一大片代码，提交前帮我仔细查查有没有坑。”*
   *(按改动风险自动挑 L0–L3 强度、锁死只读审查，逐条对照源码验真，最多 2 轮熔断不套娃。)*
 - **页面缺配图 / 跨媒介独立比稿**：*“首页还差几张配图，按已定风格一起画出来”* 或 *“你和小柯各自出一版封面 / 首页方案，看看谁的好”*。
@@ -170,9 +172,9 @@ mkdir -p "$(dirname "$TARGET")" && cp -R skills/codex-worker "$TARGET"
 
 | # | 机制 | 实际帮你省什么心 | 对应文件 |
 | :-: | :--- | :--- | :--- |
-| **01** | **零噪音封装（`run_codex.sh`）** | 机械屏蔽 MCP/Hook 刷屏日志、只回传 `-o` 干净终稿、`resume` 严格校验 UUID、通过 `main "$@"` 一次性载入内存免疫长任务中途更新脚本截断、通过 `CODEX_WORKER_ACTIVE=1` 阻止嵌套套娃、支持 `--worktree` 隔离，并在取消时清理整个子进程组（`TERM` → 有界 `KILL`）后再输出工作树快照。 | [`run_codex.sh`](./skills/codex-worker/scripts/run_codex.sh) |
+| **01** | **零噪音封装（`run_codex.sh`）** | 机械屏蔽 MCP/Hook 刷屏日志、只回传 `-o` 干净终稿、`resume` 严格校验 UUID、通过 `main "$@"` 一次性载入内存免疫长任务中途更新脚本截断、通过 `CODEX_WORKER_ACTIVE=1` 阻止嵌套套娃、自动识别 Codex 额度/限流报错（`failure_reason: quota` + 降级提示）、支持 `--worktree` 隔离，并在取消时清理整个子进程组（`TERM` → 有界 `KILL`）后再输出工作树快照。 | [`run_codex.sh`](./skills/codex-worker/scripts/run_codex.sh) |
 | **02** | **两档只读规划（严格双盲 + 轻量审稿）** | 重大/不可逆架构走**严格双盲**（只传用户原始需求与代码路径、不传草稿也不加人为条框，分歧时至多互批 1 轮）；常规中型功能走**小安初稿 → Codex 自然只读审稿 → 核实定稿**，既省时间又不丢独立视角。 | [`plan.md`](./skills/codex-worker/references/plan.md) |
-| **03** | **一键切换协作角色（`roles.md`）** | 随时在 Codex Monitor 侧栏点 `⇄` 或运行 `run_codex.sh --swap-role` 切换 5 档分工：**标准分工** `standard`（AGY 前端 × Codex 后端）、**角色互换** `swapped`（Codex 前端设计 × AGY 后端）、**Codex 全托管** `supervisor`（Codex 全栈 × AGY 总控验收）、**AGY 全栈主写** `codex-lead`（AGY 全栈 × Codex 架构终审）及 **AGY Solo** `solo`（AGY 全栈 + 干净子代理双盲规划与终审，由 `run_codex.sh` 机械拦截零调 Codex）；状态独立存在 `roles.v1.tsv`（纯 Bash 3.2 与 Node 双端零依赖）。 | [`roles.md`](./skills/codex-worker/references/roles.md) |
+| **03** | **一键切换协作角色（`roles.md`）** | 随时在 Codex Monitor 侧栏点 `⇄` 或运行 `run_codex.sh --swap-role` 切换 5 档分工：**标准分工** `standard`（AGY 前端 × Codex 后端）、**角色互换** `swapped`（Codex 前端设计 × AGY 后端）、**Codex 全托管** `supervisor`（Codex 全栈 × AGY 总控验收，省 AGY 额度）、**AGY 全栈主写** `codex-lead`（AGY 全栈 × Codex 架构终审，省 Codex 额度）及 **AGY Solo** `solo`（AGY 全栈 + 干净子代理双盲规划与终审，由 `run_codex.sh` 机械拦截零调 Codex 作没额度兜底，且支持随时单次点名唤醒终审）；状态独立存在 `roles.v1.tsv`（纯 Bash 3.2 与 Node 双端零依赖）。 | [`roles.md`](./skills/codex-worker/references/roles.md) |
 | **04** | **防过度防御 + 测试预算** | 约束 Codex 只在外层入口做参数校验，内部代码直来直去、不乱加无用抽象和水测试；交付必查 `git diff --stat`，臃肿就直接裁剪或续跑返修。 | [`backend.md`](./skills/codex-worker/references/backend.md) |
 | **05** | **L0–L3 审查 + 两档终审门禁** | 按 `review.md` §1 分级表定义执行 L0 豁免；多轮纯 UI/局部展示交互快改快回、收口前一次总审，其余非 L0 改动当场必审；R1 审查**保持无倾向、不预设检查清单与禁言区**（释放真正第二大脑视角），在 Codex 主写模式（**Codex 全托管** `supervisor` 全栈及含 Codex 交付代码的**角色互换** `swapped`；**标准分工** `standard` 纯 Codex 高风险大改可选）中于 R1 **并行加派 1 个零上下文只读 `research` 子代理**消除同模型盲区、避免 `PASS` 后串行返工，由协调方对照源码与真实风险合并裁决；所有非 L0 改动提请提交/推送前须由**新开只读会话**对精确待提交快照或待推送范围确认达 `SIGN-OFF: PASS` 与 `ARCHITECTURE: PASS`（脚本机械锁 Codex 2 轮熔断；若 R2 报出实锤可局部修复缺陷且已修净验过，由 1 个零上下文只读 `research` 子代理接力复核最多 2 轮收口，避免带着未审新改动提交或卡停自主推进）。 | [`review.md`](./skills/codex-worker/references/review.md) |
 | **06** | **双模式出图 + 跨媒介防锚定** | 跨架构、UI 与生图统一执行 **Core Rule 8**：方向已拍板走 **Mode A（共享规范批量生产）**，开放探索/推翻旧版/双边比稿强制 **Mode B（双向严格双盲比稿）**——仅传客观输入、双侧独立并行产出、以 `--cwd <项目> --isolated-dir <临时目录>` 隔离旧模板且不丢项目角色/预设与 Monitor 分组，并如实披露对比性质。 | [`imagegen.md`](./skills/codex-worker/references/imagegen.md) |

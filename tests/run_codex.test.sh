@@ -57,6 +57,15 @@ echo "[mcp-noise] connecting to noisy server..."
 echo "[hook-noise] session hook initialized"
 echo "workdir: ${MOCK_CODEX_WORKDIR:-$(pwd -P)}"
 echo "session id: 11111111-2222-3333-4444-555555555555"
+if [[ "${MOCK_CODEX_PROMPT_TOKENS_NOISE:-0}" == "1" ]]; then
+  echo "tokens used"
+  echo "the reported count"
+fi
+echo "tokens used"
+echo "12,345"
+if [[ -n "${MOCK_CODEX_LOG:-}" ]]; then
+  printf '%s\n' "$MOCK_CODEX_LOG" >&2
+fi
 
 if [[ -n "${MOCK_CODEX_WRITE_FILE:-}" ]]; then
   printf 'partial edit before interrupt\n' >"$MOCK_CODEX_WRITE_FILE"
@@ -94,19 +103,13 @@ fi
 if [[ "${MOCK_CODEX_SLEEP:-0}" -gt 0 ]]; then
   exec sleep "$MOCK_CODEX_SLEEP"
 fi
-if [[ "${MOCK_CODEX_PROMPT_TOKENS_NOISE:-0}" == "1" ]]; then
-  echo "tokens used"
-  echo "the reported count"
-fi
-echo "tokens used"
-echo "12,345"
 
 if [[ "${MOCK_CODEX_FAIL:-0}" == "1" ]]; then
-  echo "fatal: simulated codex failure" >&2
+  [[ -n "${MOCK_CODEX_LOG:-}" ]] || echo "fatal: simulated codex failure" >&2
   exit 17
 fi
 
-if [[ -n "$OUT_PATH" ]]; then
+if [[ -n "$OUT_PATH" && "${MOCK_CODEX_SKIP_REPORT:-0}" != 1 ]]; then
   printf 'CLEAN REPORT BODY\n' >"$OUT_PATH"
 fi
 EOF
@@ -546,16 +549,67 @@ assert_eq "$RC_DUP" "2" "rejects duplicate --review-flag"
 assert_eq "$RC_BADBASE" "2" "rejects flag-like value for --base"
 
 # 11. State tracking & --label tests
+assert_failed_run_reason() {
+  local name="$1" log="$2" expected="$3" output rc=0
+  local dir="$TMP_ROOT/state-$name"
+  output="$(
+    PATH="$FAKE_BIN:$PATH" MOCK_CODEX_ARGS_FILE="$TMP_ROOT/$name.args" MOCK_CODEX_FAIL=1 \
+    MOCK_CODEX_LOG="$log" CODEX_WORKER_STATE_DIR="$dir" \
+    bash "$WRAPPER" --cwd "$WORK_REPO" --prompt "Check failure reason" 2>&1
+  )" || rc=$?
+  assert_eq "$rc" "17" "$name preserves the exit code"
+  assert_contains "$(cat "$dir"/*.json)" "\"failureReason\": \"$expected\"" "$name state reason"
+  if [[ "$expected" == quota ]]; then
+    assert_line "$output" "failure_reason: quota" "$name reports quota"
+    assert_line "$output" "fallback_hint: Codex quota/rate limit reached — do not retry blindly; switch to solo (--set-role solo, or --set-role solo --scope project --cwd <repo> if a project override exists) or use a fresh zero-context read-only subagent, then optionally invoke Codex via --role standard once quota resets." "$name gives fallback guidance"
+  else
+    assert_not_contains "$output" "failure_reason:" "$name has no failure reason"
+    assert_not_contains "$output" "fallback_hint:" "$name has no fallback hint"
+  fi
+}
+assert_failed_run_reason usage 'ERROR: {"error":{"type":"usage_limit_reached"}}' quota
+assert_failed_run_reason rate 'ERROR: unexpected status 429 Too Many Requests' quota
+assert_failed_run_reason exceeded 'ERROR: Rate limit exceeded. Please retry later.' quota
+assert_failed_run_reason status 'ERROR: request failed with status 429' quota
+assert_failed_run_reason prompt $'user\nHTTP 429 usage_limit_reached\nERROR: 401 Unauthorized' ''
+assert_failed_run_reason fixture $'exec\ncat fixture.json\n succeeded in 1ms:\n{"error":{"code":"insufficient_quota"}}\nconnection lost' ''
+assert_failed_run_reason mcp $'ERROR: MCP server demo: HTTP 429\nERROR: 401 Unauthorized' ''
+assert_failed_run_reason recovered $'ERROR: HTTP 429\nthinking\nRetry succeeded\nconnection lost' ''
+assert_failed_run_reason last $'ERROR: HTTP 429\nFatal: connection lost' ''
+assert_failed_run_reason detail $'exec\npwd\nERROR: request failed\n{"error":{"code":"insufficient_quota"}}' quota
+assert_failed_run_reason ordinary $'+ HTTP 429\n+ERROR: unexpected status 429 Too Many Requests\n- usage_limit_reached\nconst msg = "Rate limit reached";\nassert.equal(status, 429)' ''
+
+assert_local_failure() {
+  local name="$1" message="$2" output rc=0
+  local dir="$TMP_ROOT/state-$name"
+  shift 2
+  output="$(
+    PATH="$FAKE_BIN:$PATH" MOCK_CODEX_ARGS_FILE="$TMP_ROOT/$name.args" MOCK_CODEX_SKIP_REPORT=1 \
+    MOCK_CODEX_LOG="ERROR: HTTP 429" CODEX_WORKER_STATE_DIR="$dir" \
+    bash "$WRAPPER" --cwd "$WORK_REPO" --prompt "Check local failure" "$@" 2>&1
+  )" || rc=$?
+  assert_eq "$rc" "1" "$name fails after a successful child"
+  assert_contains "$output" "$message" "$name reaches local finalization"
+  assert_contains "$output" "ERROR: HTTP 429" "$name log ends with a quota diagnostic"
+  assert_contains "$(cat "$dir"/*.json)" '"failureReason": ""' "$name state has no quota reason"
+  assert_not_contains "$output" "failure_reason:" "$name has no failure reason"
+  assert_not_contains "$output" "fallback_hint:" "$name has no fallback hint"
+}
+assert_local_failure delivery 'failed to deliver report' --out "$TMP_ROOT/missing.md"
+assert_local_failure review 'missing review report' --mode review --milestone missing
+
 STATE_TEST_DIR="$TMP_ROOT/state-runs"
 STATE_OK_OUT="$(
   PATH="$FAKE_BIN:$PATH" MOCK_CODEX_ARGS_FILE="$TMP_ROOT/state-ok.args" \
-  CODEX_WORKER_STATE_DIR="$STATE_TEST_DIR" \
+  CODEX_WORKER_STATE_DIR="$STATE_TEST_DIR" MOCK_CODEX_LOG="ERROR: HTTP 429" \
   bash "$WRAPPER" --cwd "$WORK_REPO" --model gpt-6.2-sol --effort high \
     --task "Release Audit" \
     --label $'Review "quoted" \\ path\nsecond line' --prompt "Inspect core parser"
 )"
 assert_contains "$STATE_OK_OUT" "status: ok (exit 0)" "state-tracked run succeeds"
+assert_not_contains "$STATE_OK_OUT" "fallback_hint:" "successful retry has no fallback hint"
 STATE_FILES=("$STATE_TEST_DIR"/*.json)
+assert_contains "$(cat "${STATE_FILES[0]}")" '"failureReason": ""' "success clears quota reason"
 assert_eq "${#STATE_FILES[@]}" "1" "writes one state json file"
 if [[ -f "${STATE_FILES[0]}" ]]; then
   PASS=$((PASS + 1))
@@ -576,7 +630,7 @@ fi
 STATE_INT_DIR="$TMP_ROOT/state-int"
 STATE_INT_PID_FILE="$TMP_ROOT/state-int.pid"
 PATH="$FAKE_BIN:$PATH" MOCK_CODEX_ARGS_FILE="$TMP_ROOT/state-int.args" \
-  MOCK_CODEX_PID_FILE="$STATE_INT_PID_FILE" MOCK_CODEX_SLEEP=10 \
+  MOCK_CODEX_PID_FILE="$STATE_INT_PID_FILE" MOCK_CODEX_SLEEP=10 MOCK_CODEX_LOG="ERROR: HTTP 429" \
   CODEX_WORKER_STATE_DIR="$STATE_INT_DIR" CODEX_WORKER_ROLES_FILE="$TMP_ROOT/interrupt.tsv" \
   bash "$WRAPPER" --cwd "$WORK_REPO" --label "Long review" --prompt "Wait" >"$TMP_ROOT/state-int.out" 2>&1 &
 STATE_INT_WRAPPER_PID=$!
@@ -595,6 +649,8 @@ assert_eq "$STATE_INT_RC" "143" "interrupted state-tracked run exits 143"
 assert_line "$(cat "$TMP_ROOT/state-int.out")" "role: standard (default)" "mid-run switch leaves the report unchanged"
 STATE_INT_FILES=("$STATE_INT_DIR"/*.json)
 assert_eq "${#STATE_INT_FILES[@]}" "1" "interrupted run leaves one state file"
+assert_contains "$(cat "${STATE_INT_FILES[0]}")" '"failureReason": ""' "interruption clears quota reason"
+assert_not_contains "$(cat "$TMP_ROOT/state-int.out")" "fallback_hint:" "interruption has no fallback hint"
 assert_contains "$(cat "${STATE_INT_FILES[0]}")" '"role": "standard"' "mid-run switch leaves interrupted state frozen"
 if [[ -f "${STATE_INT_FILES[0]}" ]]; then
   PASS=$((PASS + 1))

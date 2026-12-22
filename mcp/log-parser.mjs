@@ -7,12 +7,68 @@ const MAX_TIMELINE_EVENTS = 24;
 const MAX_TAIL_LINES = 60;
 const MAX_REPORT_BYTES = 64 * 1024;
 
-const NOISE_LINE_RE = /^(?:\d{4}-\d{2}-\d{2}T\S+\s+(?:ERROR|WARN|INFO|DEBUG)\s+(?:codex_|rmcp::)|hook:\s+|\[mcp-noise\]|\[hook-noise\])/;
+const NOISE_LINE_RE = /^(?:\d{4}-\d{2}-\d{2}T\S+\s+(?:ERROR|WARN|INFO|DEBUG)\s+(?:codex_|rmcp::)|codex_models_manager|rmcp::|hook:|\[(?:mcp|hook)-noise\])/i;
 const SHELL_PREFIX_RE = /^\/(?:usr\/)?bin\/(?:zsh|bash|sh)\s+-l?c\s+/;
 const TRAILING_IN_DIR_RE = /\s+in\s+\/\S+$/;
 const EXEC_RESULT_RE = /^\s*(succeeded|exited\s+(-?\d+))\s+in\s+([^:]+):?$/;
 const FILE_UPDATE_ENTRY_RE = /^([MADRCU?!])\s+(.+)$/;
 const PATCH_COMPLETED_RE = /^patch:\s+completed\b/i;
+
+// Keep these patterns in sync with log_has_quota_error in run_state.sh.
+const QUOTA_RE = /\b(?:usage_limit_reached|insufficient_quota|rate_limit_exceeded|exceeded your current quota|(?:hit|reached) your usage limit|usage limit has been reached|billing hard limit|rate limit (?:reached|exceeded))\b/i;
+const RATE_RE = /\b(?:429 too many requests|http 429|status(?: code)?(?: +|:\s*)429)\b/i;
+const RESUME_RE = /^(?:thinking|codex|tokens used)$/i;
+const CONTENT_RE = /^(?:(?:user|exec)$|(?:file update|apply patch|diff)(?: |$)|patch: completed|@@ )/i;
+const MCP_RE = /\br?mcp(?:\b|_)/i;
+const DIAGNOSTIC_RE = /^(?:(?:api|openai|codex) )?(?:error|fatal):/i;
+const ERROR_JSON_RE = /^\{\s*(?:$|"(?:error|code|type|message|status)"\s*:)/i;
+const DETAIL_RE = /^(?:\{?\s*"(?:error|type|code|message|status)"\s*:|(?:details?|message|code|type|status(?: code)?|body|caused by):)/i;
+const SOURCE_RE = /^(?:[+#*/>|-]|(?:const|let|var|return|throw|assert|expect|test|it|assertionerror|expected|received)\b|\d+\s*[:|])|[={"`]|\w\(|(?:^|\W)'/i;
+
+export function detectFailureReason(tailLines) {
+  // A full window may start halfway through a prompt or a tool's stdout.
+  let inContent = tailLines.length >= MAX_TAIL_LINES;
+  let diagnostic = '';
+  let collecting = false;
+  const bare = [];
+  for (const raw of tailLines) {
+    const line = raw.trim();
+    if (!line || NOISE_LINE_RE.test(line)) continue;
+    if (RESUME_RE.test(line) || CONTENT_RE.test(line)) {
+      inContent = CONTENT_RE.test(line);
+      diagnostic = '';
+      collecting = false;
+      bare.length = 0;
+      continue;
+    }
+    if (MCP_RE.test(line)) {
+      inContent = true;
+      collecting = false;
+      continue;
+    }
+
+    // A top-level CLI error can follow tool output without a section delimiter.
+    // JSON inside that output is only evidence when attached to such an error.
+    const messageDetail = collecting && /^\{\s*"message"\s*:/i.test(raw);
+    if (DIAGNOSTIC_RE.test(raw) || (!inContent && !messageDetail && ERROR_JSON_RE.test(raw))) {
+      inContent = false;
+      diagnostic = line;
+    } else if (collecting && (line === '{' || DETAIL_RE.test(line) ||
+        ((/^\s/.test(raw) || diagnostic.endsWith(':')) && !SOURCE_RE.test(line)))) {
+      diagnostic += '\n' + line;
+    } else {
+      collecting = false;
+      if (!inContent && !diagnostic && !SOURCE_RE.test(line)) {
+        bare.push(line);
+        if (bare.length > 5) bare.shift();
+      }
+      continue;
+    }
+    collecting = !line.endsWith('}');
+  }
+  const terminal = diagnostic || bare.join('\n');
+  return QUOTA_RE.test(terminal) || RATE_RE.test(terminal) ? 'quota' : '';
+}
 
 function truncateText(text, maxLen = 140) {
   const clean = String(text || '').replace(/\s+/g, ' ').trim();
