@@ -172,7 +172,10 @@ init_state_tracking() {
   RUN_ID="${stamp}-$$-${RANDOM}"
   STATE_FILE="${STATE_DIR}/${RUN_ID}.json"
   STATE_ENABLED=1
-  WRAPPER_START_TIME="$(ps -p "$$" -o lstart= 2>/dev/null | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//; s/[[:space:]]+/ /g' || true)"
+  WRAPPER_START_TIME="$(LC_ALL=C TZ=UTC ps -p "$$" -o lstart= 2>/dev/null | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//; s/[[:space:]]+/ /g' || true)"
+  if [[ -n "$WRAPPER_START_TIME" ]]; then
+    WRAPPER_START_TIME="${WRAPPER_START_TIME} UTC"
+  fi
 
   if [[ -n "$LABEL" ]]; then
     LABEL="$(sanitize_single_line "$LABEL" 120)"

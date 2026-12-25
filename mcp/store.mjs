@@ -767,35 +767,218 @@ export function isWrapperInvocationCommand(cmd) {
   }
 }
 
-function verifyRunWrapperProcess(pid, { expectedStartTime = '' } = {}) {
-  if (!Number.isInteger(pid) || pid <= 1 || pid === process.pid) return false;
-  if (!isProcessAlive(pid)) return false;
+const C_LSTART_RE = /^[A-Z][a-z]{2}\s+[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}\s+\d{4}$/;
+const PS_ROW_RE = /^\s*(\d+)\s+(\S+)\s+([A-Z][a-z]{2}\s+[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}\s+\d{4})\s+([\s\S]+)$/;
+const PS_LSTART_ROW_RE = /^\s*(\d+)\s+([\s\S]+)$/;
+const DEAD_PROC_STATE_RE = /^[ZX]/i;
+
+function runPsCommand(args, env) {
   try {
-    const cmd = execFileSync('ps', ['-p', String(pid), '-o', 'command='], {
+    const stdout = execFileSync('ps', args, {
       encoding: 'utf8',
       timeout: 2000,
-      stdio: ['ignore', 'pipe', 'ignore'],
-    }).trim();
-    if (!cmd || !isWrapperInvocationCommand(cmd)) return false;
-    if (expectedStartTime) {
-      const actualStart = normalizeWhitespace(
-        execFileSync('ps', ['-p', String(pid), '-o', 'lstart='], {
-          encoding: 'utf8',
-          timeout: 2000,
-          stdio: ['ignore', 'pipe', 'ignore'],
-        }),
-      );
-      if (!actualStart || actualStart !== normalizeWhitespace(expectedStartTime)) {
-        return false;
-      }
+      env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    return { status: 'ok', stdout };
+  } catch (err) {
+    if (!err?.code && !err?.signal && err?.status === 1 && !String(err.stderr || '').trim()) {
+      return { status: 'empty', stdout: '' };
     }
-    return true;
-  } catch {
-    return false;
+    return { status: 'unavailable', stdout: '' };
   }
 }
 
-export function stopRun(stateDir, runId, { verifyProcess = verifyRunWrapperProcess } = {}) {
+function classifyLegacyStartTimeMode(expectedStartTime) {
+  const want = normalizeWhitespace(expectedStartTime);
+  if (!want || want.endsWith(' UTC')) return '';
+  return C_LSTART_RE.test(want) ? 'c-local' : 'native';
+}
+
+export function snapshotProcesses(
+  pids,
+  { runPs = runPsCommand, legacyTimeModes = null, strict = false } = {},
+) {
+  const checkedPids = new Set();
+  const livePids = [];
+  for (const rawPid of pids) {
+    if (!Number.isInteger(rawPid)) continue;
+    if (checkedPids.has(rawPid)) continue;
+    checkedPids.add(rawPid);
+    if (rawPid > 1 && rawPid !== process.pid && isProcessAlive(rawPid)) {
+      livePids.push(rawPid);
+    }
+  }
+  const entries = new Map();
+  if (livePids.length === 0) {
+    return { status: 'ok', entries, checkedPids, strict };
+  }
+
+  const baseEnv = { ...process.env, LC_ALL: 'C', TZ: 'UTC' };
+  const res = runPs(['-ww', '-p', livePids.join(','), '-o', 'pid=,state=,lstart=,command='], baseEnv);
+  if (res.status === 'unavailable') {
+    return { status: 'unavailable', entries, checkedPids, strict };
+  }
+  if (res.status === 'empty') {
+    return { status: 'ok', entries, checkedPids, strict };
+  }
+
+  for (const line of String(res.stdout || '').split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    const match = PS_ROW_RE.exec(line);
+    if (!match) {
+      return { status: 'unavailable', entries: new Map(), checkedPids, strict };
+    }
+    const pid = Number(match[1]);
+    entries.set(pid, {
+      state: match[2],
+      utcStartTime: `${normalizeWhitespace(match[3])} UTC`,
+      legacyStartTimes: { 'c-local': null, native: null },
+      legacyUnavailable: { 'c-local': false, native: false },
+      command: match[4].trim(),
+    });
+  }
+
+  if (legacyTimeModes && legacyTimeModes.size > 0) {
+    const groups = { 'c-local': [], native: [] };
+    for (const [pid, rawModes] of legacyTimeModes.entries()) {
+      const entry = entries.get(pid);
+      if (!entry || DEAD_PROC_STATE_RE.test(entry.state) || !isWrapperInvocationCommand(entry.command)) {
+        continue;
+      }
+      const modes = typeof rawModes === 'string' ? [rawModes] : rawModes;
+      for (const mode of modes || []) {
+        if ((mode === 'c-local' || mode === 'native') && !groups[mode].includes(pid)) {
+          groups[mode].push(pid);
+        }
+      }
+    }
+    for (const mode of ['c-local', 'native']) {
+      if (groups[mode].length === 0) continue;
+      const env = mode === 'c-local' ? { ...process.env, LC_ALL: 'C' } : process.env;
+      const legacyRes = runPs(['-ww', '-p', groups[mode].join(','), '-o', 'pid=,lstart='], env);
+      if (legacyRes.status === 'unavailable') {
+        for (const pid of groups[mode]) {
+          const entry = entries.get(pid);
+          if (entry) entry.legacyUnavailable[mode] = true;
+        }
+        continue;
+      }
+      if (legacyRes.status === 'empty') {
+        for (const pid of groups[mode]) entries.delete(pid);
+        continue;
+      }
+      const seen = new Set();
+      let malformed = false;
+      for (const line of String(legacyRes.stdout || '').split(/\r?\n/)) {
+        if (!line.trim()) continue;
+        const match = PS_LSTART_ROW_RE.exec(line);
+        if (!match) {
+          malformed = true;
+          break;
+        }
+        const pid = Number(match[1]);
+        seen.add(pid);
+        const entry = entries.get(pid);
+        if (entry) entry.legacyStartTimes[mode] = normalizeWhitespace(match[2]);
+      }
+      if (malformed) {
+        for (const pid of groups[mode]) {
+          const entry = entries.get(pid);
+          if (entry) {
+            entry.legacyStartTimes[mode] = null;
+            entry.legacyUnavailable[mode] = true;
+          }
+        }
+        continue;
+      }
+      for (const pid of groups[mode]) {
+        if (!seen.has(pid)) entries.delete(pid);
+      }
+    }
+  }
+
+  return { status: 'ok', entries, checkedPids, strict };
+}
+
+function collectProcessSnapshot(records, { runPs = runPsCommand, strict = false } = {}) {
+  const pids = [];
+  const legacyTimeModes = new Map();
+  for (const record of records) {
+    if (!record || String(record.status || 'unknown') !== 'running') continue;
+    if (Number.isInteger(record.wrapperPid)) {
+      pids.push(record.wrapperPid);
+      const mode = classifyLegacyStartTimeMode(record.wrapperStartTime);
+      if (mode) {
+        let modes = legacyTimeModes.get(record.wrapperPid);
+        if (!modes) {
+          modes = new Set();
+          legacyTimeModes.set(record.wrapperPid, modes);
+        }
+        modes.add(mode);
+      }
+    } else if (Number.isInteger(record.childPid)) {
+      pids.push(record.childPid);
+    }
+  }
+  return snapshotProcesses(pids, { runPs, legacyTimeModes, strict });
+}
+
+export function inspectRunWrapperProcess(
+  pid,
+  { expectedStartTime = '', snapshot = null, runPs = runPsCommand } = {},
+) {
+  if (!Number.isInteger(pid) || pid <= 0) return 'dead';
+  if (pid === 1 || pid === process.pid) return 'mismatch';
+  if (!isProcessAlive(pid)) return 'dead';
+
+  const want = normalizeWhitespace(expectedStartTime);
+  const legacyMode = classifyLegacyStartTimeMode(want);
+
+  let snap = snapshot;
+  if (snap) {
+    if (snap.checkedPids && !snap.checkedPids.has(pid)) {
+      if (snap.strict) return 'unavailable';
+      snap = null;
+    }
+  }
+  if (!snap) {
+    const legacyTimeModes = legacyMode ? new Map([[pid, new Set([legacyMode])]]) : null;
+    snap = snapshotProcesses([pid], { runPs, legacyTimeModes });
+  }
+  if (snap.status === 'unavailable') return 'unavailable';
+
+  let entry = snap.entries.get(pid);
+  if (!entry || DEAD_PROC_STATE_RE.test(entry.state)) return 'dead';
+  if (!isWrapperInvocationCommand(entry.command)) return 'mismatch';
+
+  if (want) {
+    if (want.endsWith(' UTC')) {
+      if (!entry.utcStartTime || entry.utcStartTime !== want) return 'mismatch';
+    } else {
+      if (entry.legacyUnavailable?.[legacyMode]) return 'unavailable';
+      let actual = entry.legacyStartTimes?.[legacyMode] ?? null;
+      if (actual === null) {
+        if (snap.strict) return 'unavailable';
+        const refetched = snapshotProcesses([pid], {
+          runPs,
+          legacyTimeModes: new Map([[pid, new Set([legacyMode])]]),
+        });
+        if (refetched.status === 'unavailable') return 'unavailable';
+        entry = refetched.entries.get(pid);
+        if (!entry || DEAD_PROC_STATE_RE.test(entry.state)) return 'dead';
+        if (!isWrapperInvocationCommand(entry.command)) return 'mismatch';
+        if (entry.legacyUnavailable?.[legacyMode]) return 'unavailable';
+        actual = entry.legacyStartTimes?.[legacyMode] ?? null;
+        if (actual === null) return 'unavailable';
+      }
+      if (!actual || actual !== want) return 'mismatch';
+    }
+  }
+  return 'match';
+}
+
+export function stopRun(stateDir, runId, { verifyProcess, processSnapshot = null } = {}) {
   if (!stateDir || typeof runId !== 'string' || !RUN_ID_RE.test(runId)) {
     return { stopped: false, reason: 'invalid_run_id' };
   }
@@ -804,21 +987,41 @@ export function stopRun(stateDir, runId, { verifyProcess = verifyRunWrapperProce
   if (!record || record.version !== 1 || record.runId !== runId) {
     return { stopped: false, reason: 'not_found' };
   }
-  const effectiveStatus = deriveEffectiveStatus(record);
-  if (effectiveStatus !== 'running') {
-    return { stopped: false, reason: 'not_running', status: effectiveStatus };
+  const rawStatus = String(record.status || 'unknown');
+  if (rawStatus !== 'running') {
+    return { stopped: false, reason: 'not_running', status: rawStatus };
   }
-  const pid = Number.isInteger(record.wrapperPid) ? record.wrapperPid : null;
-  const expectedStartTime = typeof record.wrapperStartTime === 'string' ? record.wrapperStartTime : '';
-  if (!pid || !verifyProcess(pid, { expectedStartTime })) {
+  const pid = Number.isInteger(record.wrapperPid) && record.wrapperPid > 0 ? record.wrapperPid : null;
+  if (!pid) {
+    const effectiveStatus = deriveEffectiveStatus(record, { verifyProcess, processSnapshot });
+    if (effectiveStatus !== 'running') {
+      return { stopped: false, reason: 'not_running', status: effectiveStatus };
+    }
     return { stopped: false, reason: 'process_mismatch' };
+  }
+  const expectedStartTime = typeof record.wrapperStartTime === 'string' ? record.wrapperStartTime : '';
+  if (typeof verifyProcess === 'function') {
+    if (!isProcessAlive(pid)) {
+      return { stopped: false, reason: 'not_running', status: 'stale' };
+    }
+    if (!verifyProcess(pid, { expectedStartTime })) {
+      return { stopped: false, reason: 'process_mismatch' };
+    }
+  } else {
+    const verdict = inspectRunWrapperProcess(pid, { expectedStartTime, snapshot: processSnapshot });
+    if (verdict === 'dead') {
+      return { stopped: false, reason: 'not_running', status: 'stale' };
+    }
+    if (verdict !== 'match') {
+      return { stopped: false, reason: 'process_mismatch' };
+    }
   }
   try {
     process.kill(pid, 'SIGTERM');
     return { stopped: true, pid };
   } catch (err) {
     if (err && err.code === 'ESRCH') {
-      return { stopped: false, reason: 'not_running' };
+      return { stopped: false, reason: 'not_running', status: 'stale' };
     }
     return { stopped: false, reason: err instanceof Error ? err.message : String(err) };
   }
@@ -878,12 +1081,39 @@ export function isProcessAlive(pid) {
   }
 }
 
-function deriveEffectiveStatus(record) {
+function deriveEffectiveStatus(record, { verifyProcess, processSnapshot = null } = {}) {
   const rawStatus = String(record.status || 'unknown');
   if (rawStatus !== 'running') return rawStatus;
-  const pid = Number.isInteger(record.wrapperPid) ? record.wrapperPid : record.childPid;
-  if (Number.isInteger(pid) && pid > 0 && !isProcessAlive(pid)) {
-    return 'stale';
+  if (Number.isInteger(record.wrapperPid)) {
+    const expectedStartTime = typeof record.wrapperStartTime === 'string' ? record.wrapperStartTime : '';
+    if (typeof verifyProcess === 'function') {
+      return verifyProcess(record.wrapperPid, { expectedStartTime }) ? 'running' : 'stale';
+    }
+    const verdict = inspectRunWrapperProcess(record.wrapperPid, {
+      expectedStartTime,
+      snapshot: processSnapshot,
+    });
+    return verdict === 'match' || verdict === 'unavailable' ? 'running' : 'stale';
+  }
+  // Legacy records without wrapperPid only carry childPid (which is codex, not run_codex.sh).
+  if (Number.isInteger(record.childPid)) {
+    const childPid = record.childPid;
+    if (childPid <= 1 || childPid === process.pid || !isProcessAlive(childPid)) {
+      return 'stale';
+    }
+    if (typeof verifyProcess === 'function') {
+      return verifyProcess(childPid, { expectedStartTime: '' }) ? 'running' : 'stale';
+    }
+    let snap = processSnapshot;
+    if (snap && snap.checkedPids && !snap.checkedPids.has(childPid)) {
+      if (snap.strict) return 'running';
+      snap = null;
+    }
+    if (!snap) snap = snapshotProcesses([childPid]);
+    if (snap.status === 'unavailable') return 'running';
+    const entry = snap.entries.get(childPid);
+    if (!entry || DEAD_PROC_STATE_RE.test(entry.state)) return 'stale';
+    return 'running';
   }
   return 'running';
 }
@@ -911,8 +1141,8 @@ function pickTitle(record, projectName) {
   return projectName ? `${mode} · ${projectName}` : `codex ${mode}`;
 }
 
-function buildRunSummary(record, nowMs, load, includeDetail = false) {
-  const effectiveStatus = deriveEffectiveStatus(record);
+function buildRunSummary(record, nowMs, load, includeDetail = false, liveness = {}) {
+  const effectiveStatus = deriveEffectiveStatus(record, liveness);
   const log = load(record, effectiveStatus, includeDetail);
   const parsed = log.parsed ?? parseCodexLog({});
 
@@ -1033,7 +1263,10 @@ export function listRuns(stateDir, options = {}, env = options.env ?? process.en
   return listed;
 }
 
-function readRunList(stateDir, { limit = DEFAULT_LIMIT, nowMs = Date.now() }) {
+function readRunList(
+  stateDir,
+  { limit = DEFAULT_LIMIT, nowMs = Date.now(), verifyProcess, processSnapshot = null },
+) {
   const result = {
     stateDir,
     updatedAt: new Date(nowMs).toISOString(),
@@ -1044,9 +1277,15 @@ function readRunList(stateDir, { limit = DEFAULT_LIMIT, nowMs = Date.now() }) {
   if (!stateDir || !fs.existsSync(stateDir)) return result;
 
   const { records, load } = readRunLogs(stateDir);
+  const snapshot =
+    typeof verifyProcess === 'function'
+      ? null
+      : processSnapshot ?? collectProcessSnapshot(records.values());
+  const liveness = { verifyProcess, processSnapshot: snapshot };
+
   const summaries = [];
   for (const record of records.values()) {
-    summaries.push(buildRunSummary(record, nowMs, load).summary);
+    summaries.push(buildRunSummary(record, nowMs, load, false, liveness).summary);
   }
 
   summaries.sort((a, b) => {
@@ -1069,26 +1308,70 @@ function readRunList(stateDir, { limit = DEFAULT_LIMIT, nowMs = Date.now() }) {
   return result;
 }
 
-export function getRunDetail(stateDir, runId, { nowMs = Date.now() } = {}) {
+export function getRunDetail(
+  stateDir,
+  runId,
+  { nowMs = Date.now(), verifyProcess, processSnapshot = null } = {},
+) {
   if (!stateDir || typeof runId !== 'string' || !RUN_ID_RE.test(runId)) {
     return null;
   }
   const { records, load } = readRunLogs(stateDir);
   const record = records.get(`${runId}.json`);
   if (!record) return null;
-  const { summary, detail } = buildRunSummary(record, nowMs, load, true);
+  const { summary, detail } = buildRunSummary(record, nowMs, load, true, {
+    verifyProcess,
+    processSnapshot,
+  });
   return { ...summary, ...detail };
 }
 
-export function clearFinishedRuns(stateDir, { runIds } = {}) {
+function precollectRunningSnapshot(stateDir, allowedIds = null) {
+  const runningRecords = [];
+  let names;
+  try {
+    names = fs.readdirSync(stateDir);
+  } catch {
+    return snapshotProcesses([], { strict: true });
+  }
+  for (const name of names) {
+    if (name.startsWith('.') || !name.endsWith('.json')) continue;
+    let record;
+    try {
+      record = readJsonRecord(path.join(stateDir, name));
+    } catch {
+      continue;
+    }
+    if (!record || String(record.status || '') !== 'running') continue;
+    if (allowedIds && !allowedIds.has(record.runId)) continue;
+    runningRecords.push(record);
+  }
+  return collectProcessSnapshot(runningRecords, { strict: true });
+}
+
+export function clearFinishedRuns(
+  stateDir,
+  { runIds, verifyProcess, processSnapshot = null } = {},
+) {
   if (!stateDir || !fs.existsSync(stateDir)) {
     return { removed: 0, kept: 0 };
   }
   const allowedIds = Array.isArray(runIds)
     ? new Set(runIds.filter((id) => typeof id === 'string' && id.length > 0))
     : null;
+  // Probe live wrapper PIDs before acquiring the short-lived JSON lock so clearFinishedRuns
+  // never blocks the lock on synchronous ps subprocesses. Any running PID spawned after this
+  // snapshot is treated conservatively as active (strict: true) and skipped.
+  const snapshot =
+    typeof verifyProcess === 'function'
+      ? null
+      : processSnapshot
+        ? { ...processSnapshot, strict: true }
+        : precollectRunningSnapshot(stateDir, allowedIds);
+  const liveness = { verifyProcess, processSnapshot: snapshot };
   const clearableStatuses = new Set(['ok', 'failed', 'interrupted', 'stale']);
   return clearRunRecords(stateDir, withJsonLock, record =>
-    (!allowedIds || allowedIds.has(record.runId)) && clearableStatuses.has(deriveEffectiveStatus(record)),
+    (!allowedIds || allowedIds.has(record.runId))
+    && clearableStatuses.has(deriveEffectiveStatus(record, liveness)),
   );
 }

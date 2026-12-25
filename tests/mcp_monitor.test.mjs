@@ -12,6 +12,7 @@ import {
   getPresetsSnapshot,
   getRoleSnapshot,
   getRunDetail,
+  inspectRunWrapperProcess,
   isWrapperInvocationCommand,
   listRuns,
   readRoles,
@@ -19,6 +20,7 @@ import {
   writeUiPrefs,
   resolveStateDir,
   setRoleOnDisk,
+  snapshotProcesses,
   swapRoleOnDisk,
   clearProjectRoleOnDisk,
   swapRoleProfile,
@@ -297,7 +299,11 @@ test('store sorts running first, flags stale pids, blocks traversal, and clears 
       }),
     );
 
-    const listed = listRuns(dir, { nowMs: Date.parse('2026-12-02T12:05:00Z') });
+    const verifyLive = (pid) => pid === process.pid;
+    const listed = listRuns(dir, {
+      nowMs: Date.parse('2026-12-02T12:05:00Z'),
+      verifyProcess: verifyLive,
+    });
     assert.equal(listed.counts.total, 3);
     assert.equal(listed.counts.running, 1);
     assert.equal(listed.counts.ok, 1);
@@ -319,7 +325,7 @@ test('store sorts running first, flags stale pids, blocks traversal, and clears 
     assert.equal(detail.report, 'Final report body');
 
     // Older run sharing the same log/out path must not display newer run's report or log
-    const olderDetail = getRunDetail(dir, 'run-live');
+    const olderDetail = getRunDetail(dir, 'run-live', { verifyProcess: verifyLive });
     assert.equal(olderDetail.report, '');
     assert.equal(olderDetail.commandCount, 0);
 
@@ -328,7 +334,7 @@ test('store sorts running first, flags stale pids, blocks traversal, and clears 
     fs.writeFileSync(unrelatedPath, JSON.stringify({ theme: 'dark' }), 'utf8');
 
     // Scoped clear removes only confirmed finished runIds and never deletes active or unconfirmed runs
-    const scopedClear = clearFinishedRuns(dir, { runIds: ['run-done', 'run-live'] });
+    const scopedClear = clearFinishedRuns(dir, { runIds: ['run-done', 'run-live'], verifyProcess: verifyLive });
     assert.equal(scopedClear.removed, 1);
     assert.equal(scopedClear.kept, 2);
     assert.equal(fs.existsSync(path.join(dir, 'run-done.json')), false);
@@ -336,7 +342,7 @@ test('store sorts running first, flags stale pids, blocks traversal, and clears 
     assert.equal(fs.existsSync(path.join(dir, 'run-live.json')), true);
 
     // Unscoped clear removes remaining finished/stale runs while keeping live run and log/out/unrelated files
-    const cleared = clearFinishedRuns(dir);
+    const cleared = clearFinishedRuns(dir, { verifyProcess: verifyLive });
     assert.equal(cleared.removed, 1);
     assert.equal(cleared.kept, 1);
     assert.equal(fs.existsSync(log1), true);
@@ -1447,7 +1453,8 @@ test('stopRun refuses non-wrapper processes and cleanly stops a real run_codex.s
     fs.mkdirSync(fakeBin, { recursive: true });
     fs.mkdirSync(repoDir, { recursive: true });
 
-    // 1. Refuse killing a non-wrapper process even if its argv mentions run_codex.sh
+    // 1. Refuse killing a non-wrapper process even if its argv mentions run_codex.sh,
+    //    and report reused / system / self PIDs as stale rather than running.
     const decoy = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 15000)', 'run_codex.sh'], {
       stdio: 'ignore',
     });
@@ -1462,14 +1469,41 @@ test('stopRun refuses non-wrapper processes and cleanly stops a real run_codex.s
           startedAt: '2026-12-03T01:00:00Z',
         }),
       );
+      fs.writeFileSync(
+        path.join(runsDir, 'pid-one.json'),
+        JSON.stringify({
+          version: 1,
+          runId: 'pid-one',
+          wrapperPid: 1,
+          status: 'running',
+          startedAt: '2026-12-03T01:00:00Z',
+        }),
+      );
+      fs.writeFileSync(
+        path.join(runsDir, 'self-pid.json'),
+        JSON.stringify({
+          version: 1,
+          runId: 'self-pid',
+          wrapperPid: process.pid,
+          status: 'running',
+          startedAt: '2026-12-03T01:00:00Z',
+        }),
+      );
+      const staleListed = listRuns(runsDir);
+      assert.equal(staleListed.counts.running, 0);
+      for (const staleId of ['bogus-pid', 'pid-one', 'self-pid']) {
+        assert.equal(getRunDetail(runsDir, staleId).status, 'stale');
+      }
       const mismatch = stopRun(runsDir, 'bogus-pid');
       assert.equal(mismatch.stopped, false);
       assert.equal(mismatch.reason, 'process_mismatch');
+      assert.equal(clearFinishedRuns(runsDir).removed, 3);
     } finally {
       decoy.kill('SIGKILL');
     }
 
-    // 2. Real end-to-end stop of a sleeping run_codex.sh wrapper
+    // 2. Real end-to-end stop of a sleeping run_codex.sh wrapper under non-C locale + narrow COLUMNS,
+    //    plus reused-PID start-time mismatch and legacy start-time compatibility.
     const mockCodex = path.join(fakeBin, 'codex');
     fs.writeFileSync(mockCodex, '#!/usr/bin/env bash\necho "workdir: $(pwd -P)"\nexec sleep 15\n', {
       mode: 0o755,
@@ -1479,32 +1513,87 @@ test('stopRun refuses non-wrapper processes and cleanly stops a real run_codex.s
       env: {
         ...process.env,
         PATH: `${fakeBin}:${process.env.PATH}`,
+        LC_ALL: 'zh_CN.UTF-8',
+        TZ: 'Asia/Shanghai',
+        COLUMNS: '80',
         CODEX_WORKER_STATE_DIR: runsDir,
         CODEX_WORKER_ACTIVE: '0',
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
-
-    let runId = '';
-    for (let i = 0; i < 60; i += 1) {
-      const files = fs.readdirSync(runsDir).filter((f) => f.endsWith('.json') && f !== 'bogus-pid.json');
-      if (files.length > 0) {
-        runId = files[0].replace(/\.json$/, '');
-        break;
+    try {
+      let runId = '';
+      for (let i = 0; i < 60; i += 1) {
+        const files = fs.readdirSync(runsDir).filter((f) => f.endsWith('.json'));
+        if (files.length > 0) {
+          runId = files[0].replace(/\.json$/, '');
+          break;
+        }
+        await new Promise((r) => setTimeout(r, 50));
       }
-      await new Promise((r) => setTimeout(r, 50));
+      assert.ok(runId, 'wrapper should write state json promptly');
+
+      const liveRecord = JSON.parse(fs.readFileSync(path.join(runsDir, `${runId}.json`), 'utf8'));
+      assert.match(liveRecord.wrapperStartTime, / UTC$/);
+      const prevColumns = process.env.COLUMNS;
+      process.env.COLUMNS = '80';
+      try {
+        assert.equal(getRunDetail(runsDir, runId).status, 'running');
+      } finally {
+        if (prevColumns === undefined) delete process.env.COLUMNS;
+        else process.env.COLUMNS = prevColumns;
+      }
+
+      // Legacy record with local C-locale lstart (no UTC suffix) still matches live wrapper
+      const legacyLocalStart = execFileSync('ps', ['-p', String(liveRecord.wrapperPid), '-o', 'lstart='], {
+        encoding: 'utf8',
+        env: { ...process.env, LC_ALL: 'C' },
+      }).trim().replace(/\s+/g, ' ');
+      fs.writeFileSync(
+        path.join(runsDir, 'legacy-start.json'),
+        JSON.stringify({
+          ...liveRecord,
+          runId: 'legacy-start',
+          wrapperStartTime: legacyLocalStart,
+        }),
+      );
+      assert.equal(getRunDetail(runsDir, 'legacy-start').status, 'running');
+      fs.rmSync(path.join(runsDir, 'legacy-start.json'));
+
+      // Same live wrapper PID with an old wrapperStartTime must be flagged stale and clearable
+      fs.writeFileSync(
+        path.join(runsDir, 'reused-start.json'),
+        JSON.stringify({
+          ...liveRecord,
+          runId: 'reused-start',
+          wrapperStartTime: 'Sun Dec 13 01:10:45 2020 UTC',
+        }),
+      );
+      const mixed = listRuns(runsDir);
+      assert.equal(mixed.counts.running, 1);
+      assert.equal(mixed.runs.find((r) => r.runId === runId).status, 'running');
+      assert.equal(mixed.runs.find((r) => r.runId === 'reused-start').status, 'stale');
+      assert.equal(stopRun(runsDir, 'reused-start').reason, 'process_mismatch');
+      const cleared = clearFinishedRuns(runsDir);
+      assert.equal(cleared.removed, 1);
+      assert.equal(cleared.kept, 1);
+      assert.equal(fs.existsSync(path.join(runsDir, 'reused-start.json')), false);
+      assert.equal(fs.existsSync(path.join(runsDir, `${runId}.json`)), true);
+
+      const stopped = stopRun(runsDir, runId);
+      assert.equal(stopped.stopped, true);
+
+      const exitCode = await new Promise((resolve) => child.on('close', resolve));
+      assert.equal(exitCode, 143);
+
+      const detail = getRunDetail(runsDir, runId);
+      assert.equal(detail.status, 'interrupted');
+      assert.equal(detail.exitCode, 143);
+    } finally {
+      if (child.exitCode === null && child.signalCode === null) {
+        child.kill('SIGKILL');
+      }
     }
-    assert.ok(runId, 'wrapper should write state json promptly');
-
-    const stopped = stopRun(runsDir, runId);
-    assert.equal(stopped.stopped, true);
-
-    const exitCode = await new Promise((resolve) => child.on('close', resolve));
-    assert.equal(exitCode, 143);
-
-    const detail = getRunDetail(runsDir, runId);
-    assert.equal(detail.status, 'interrupted');
-    assert.equal(detail.exitCode, 143);
 
     // 3. Space-containing install path must match while editor command must be rejected
     const spacedDir = path.join(root, 'My Plugins', 'codex worker');
@@ -1517,6 +1606,171 @@ test('stopRun refuses non-wrapper processes and cleanly stops a real run_codex.s
     assert.equal(isWrapperInvocationCommand(`/usr/bin/vim ${spacedScript}`), false);
     assert.equal(isWrapperInvocationCommand(`${process.execPath} -e x ${spacedScript}`), false);
   } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('process snapshot handles zombies, unavailable ps (fail-open vs fail-closed), and legacy childPid/invalid wrapperPid', () => {
+  const root = makeTempDir();
+  const sleeper = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 15000)'], { stdio: 'ignore' });
+  try {
+    const pid = sleeper.pid;
+    const runsDir = path.join(root, 'runs');
+    fs.mkdirSync(runsDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(runsDir, 'run-live.json'),
+      JSON.stringify({
+        version: 1,
+        runId: 'run-live',
+        wrapperPid: pid,
+        wrapperStartTime: 'Fri Dec 25 13:53:46 2026 UTC',
+        status: 'running',
+        startedAt: '2026-12-25T13:53:46Z',
+      }),
+    );
+    fs.writeFileSync(
+      path.join(runsDir, 'run-zero.json'),
+      JSON.stringify({
+        version: 1,
+        runId: 'run-zero',
+        wrapperPid: 0,
+        status: 'running',
+        startedAt: '2026-12-25T13:53:46Z',
+      }),
+    );
+    fs.writeFileSync(
+      path.join(runsDir, 'run-child-only.json'),
+      JSON.stringify({
+        version: 1,
+        runId: 'run-child-only',
+        childPid: pid,
+        status: 'running',
+        startedAt: '2026-12-25T13:53:46Z',
+      }),
+    );
+
+    // 1. Unavailable ps (e.g. ENOENT, ETIMEDOUT, or malformed output): status/clear fail-open, stopRun fails-closed
+    const unavail = snapshotProcesses([pid], { runPs: () => ({ status: 'unavailable', stdout: '' }) });
+    assert.equal(unavail.status, 'unavailable');
+    assert.equal(inspectRunWrapperProcess(pid, { snapshot: unavail }), 'unavailable');
+    const malformed = snapshotProcesses([pid], { runPs: () => ({ status: 'ok', stdout: 'unparseable\n' }) });
+    assert.equal(malformed.status, 'unavailable');
+    assert.equal(getRunDetail(runsDir, 'run-live', { processSnapshot: unavail }).status, 'running');
+    assert.equal(getRunDetail(runsDir, 'run-child-only', { processSnapshot: unavail }).status, 'running');
+    assert.equal(getRunDetail(runsDir, 'run-zero', { processSnapshot: unavail }).status, 'stale');
+    assert.equal(stopRun(runsDir, 'run-live', { processSnapshot: unavail }).reason, 'process_mismatch');
+    assert.equal(stopRun(runsDir, 'run-zero', { processSnapshot: unavail }).reason, 'not_running');
+    const clearUnderUnavail = clearFinishedRuns(runsDir, { processSnapshot: unavail });
+    assert.equal(clearUnderUnavail.removed, 1); // only run-zero
+    assert.equal(clearUnderUnavail.kept, 2);
+
+    // 2. Zombie (Z) or dead (X) states: stale + clearable + stopRun reports not_running (not process_mismatch)
+    for (const state of ['Z+', 'X']) {
+      const deadSnap = snapshotProcesses([pid], {
+        runPs: () => ({
+          status: 'ok',
+          stdout: `${pid} ${state} Fri Dec 25 13:53:46 2026 /bin/bash ./run_codex.sh\n`,
+        }),
+      });
+      assert.equal(inspectRunWrapperProcess(pid, { snapshot: deadSnap }), 'dead');
+      assert.equal(getRunDetail(runsDir, 'run-live', { processSnapshot: deadSnap }).status, 'stale');
+      assert.equal(getRunDetail(runsDir, 'run-child-only', { processSnapshot: deadSnap }).status, 'stale');
+      const stopped = stopRun(runsDir, 'run-live', { processSnapshot: deadSnap });
+      assert.equal(stopped.stopped, false);
+      assert.equal(stopped.reason, 'not_running');
+      assert.equal(stopped.status, 'stale');
+    }
+
+    // 3. Strict snapshot skips newly spawned PIDs not in checkedPids without calling ps
+    const strictEmpty = { status: 'ok', entries: new Map(), checkedPids: new Set(), strict: true };
+    assert.equal(clearFinishedRuns(runsDir, { processSnapshot: strictEmpty }).removed, 0);
+    assert.equal(fs.existsSync(path.join(runsDir, 'run-live.json')), true);
+
+    // 4. Empty ps output (all processes exited cleanly before ps ran) => dead/stale
+    const emptySnap = snapshotProcesses([pid], { runPs: () => ({ status: 'empty', stdout: '' }) });
+    assert.equal(inspectRunWrapperProcess(pid, { snapshot: emptySnap }), 'dead');
+    assert.equal(clearFinishedRuns(runsDir, { processSnapshot: emptySnap }).removed, 2);
+
+    // 5. Legacy secondary ps edge cases: malformed output => unavailable (fail-open / stopRun fail-closed),
+    //    vanished PID between primary and legacy ps => dead (stopRun not_running),
+    //    and mixed legacy modes (c-local + native) on the same wrapperPid both resolve cleanly.
+    fs.writeFileSync(
+      path.join(runsDir, 'legacy-clocal.json'),
+      JSON.stringify({
+        version: 1,
+        runId: 'legacy-clocal',
+        wrapperPid: pid,
+        wrapperStartTime: 'Fri Dec 25 21:53:46 2026',
+        status: 'running',
+        startedAt: '2026-12-25T13:53:46Z',
+      }),
+    );
+    fs.writeFileSync(
+      path.join(runsDir, 'legacy-native.json'),
+      JSON.stringify({
+        version: 1,
+        runId: 'legacy-native',
+        wrapperPid: pid,
+        wrapperStartTime: '五 12月/25 21:53:46 2026',
+        status: 'running',
+        startedAt: '2026-12-25T13:53:46Z',
+      }),
+    );
+
+    const primaryRow = `${pid} S Fri Dec 25 13:53:46 2026 /bin/bash ./run_codex.sh\n`;
+    const malformedLegacy = snapshotProcesses([pid], {
+      legacyTimeModes: new Map([[pid, new Set(['c-local'])]]),
+      runPs: (args) => (args.includes('pid=,lstart=')
+        ? { status: 'ok', stdout: 'not-a-pid-line\n' }
+        : { status: 'ok', stdout: primaryRow }),
+    });
+    assert.equal(
+      inspectRunWrapperProcess(pid, { expectedStartTime: 'Fri Dec 25 21:53:46 2026', snapshot: malformedLegacy }),
+      'unavailable',
+    );
+    assert.equal(getRunDetail(runsDir, 'legacy-clocal', { processSnapshot: malformedLegacy }).status, 'running');
+    assert.equal(stopRun(runsDir, 'legacy-clocal', { processSnapshot: malformedLegacy }).reason, 'process_mismatch');
+
+    const vanishedLegacy = snapshotProcesses([pid], {
+      legacyTimeModes: new Map([[pid, new Set(['c-local'])]]),
+      runPs: (args) => (args.includes('pid=,lstart=')
+        ? { status: 'empty', stdout: '' }
+        : { status: 'ok', stdout: primaryRow }),
+    });
+    assert.equal(
+      inspectRunWrapperProcess(pid, { expectedStartTime: 'Fri Dec 25 21:53:46 2026', snapshot: vanishedLegacy }),
+      'dead',
+    );
+    const vanishedStop = stopRun(runsDir, 'legacy-clocal', { processSnapshot: vanishedLegacy });
+    assert.equal(vanishedStop.reason, 'not_running');
+    assert.equal(vanishedStop.status, 'stale');
+
+    const mixedLegacy = snapshotProcesses([pid], {
+      legacyTimeModes: new Map([[pid, new Set(['c-local', 'native'])]]),
+      runPs: (args, env) => {
+        if (!args.includes('pid=,lstart=')) return { status: 'ok', stdout: primaryRow };
+        if (env?.LC_ALL === 'C') return { status: 'ok', stdout: `${pid} Fri Dec 25 21:53:46 2026\n` };
+        return { status: 'ok', stdout: `${pid} 五 12月/25 21:53:46 2026\n` };
+      },
+    });
+    assert.equal(getRunDetail(runsDir, 'legacy-clocal', { processSnapshot: mixedLegacy }).status, 'running');
+    assert.equal(getRunDetail(runsDir, 'legacy-native', { processSnapshot: mixedLegacy }).status, 'running');
+
+    // Strict snapshot lacking a legacy mode stays fail-open (never misclassifies uncollected mode as mismatch)
+    const partialStrict = snapshotProcesses([pid], {
+      strict: true,
+      legacyTimeModes: new Map([[pid, new Set(['native'])]]),
+      runPs: (args) => (args.includes('pid=,lstart=')
+        ? { status: 'ok', stdout: `${pid} 五 12月/25 21:53:46 2026\n` }
+        : { status: 'ok', stdout: primaryRow }),
+    });
+    assert.equal(
+      inspectRunWrapperProcess(pid, { expectedStartTime: 'Fri Dec 25 21:53:46 2026', snapshot: partialStrict }),
+      'unavailable',
+    );
+    assert.equal(clearFinishedRuns(runsDir, { processSnapshot: partialStrict }).removed, 0);
+  } finally {
+    sleeper.kill('SIGKILL');
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
