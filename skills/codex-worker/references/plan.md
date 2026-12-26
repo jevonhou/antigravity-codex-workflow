@@ -107,7 +107,7 @@ CONTEXT POINTERS:
 PROPOSED PLAN (BY ANTIGRAVITY):
 <paste Antigravity's draft plan>
 
-Hold yourself to the bar of a system you would proudly own in production: review this plan honestly against the real code without flattering or rubber-stamping weak trade-offs. Write in the user's conversation language in plain natural prose, keeping code identifiers, file paths, and commands verbatim.
+Hold yourself to the bar of a system you would proudly own in production — favor clean boundaries and simplicity proportional to the actual problem: review this plan honestly against the real code without flattering weak trade-offs, and clearly distinguish real failure-mode or boundary flaws from optional defensive hardening. Write in the user's conversation language in plain natural prose, keeping code identifiers, file paths, and commands verbatim.
 ```
 
-3. **Verify & Finalize (Antigravity)**: Check every point Codex raises against actual source code, integrate valid improvements into the final plan, include the **Module Responsibility & Boundary Contract** whenever the change touches cross-layer state or introduces a new subsystem, and surface any meaningful trade-offs to the user before coding.
+3. **Verify & Finalize (Antigravity)**: Check every point Codex raises against actual source code, adopt only fixes whose real-world impact justifies their complexity (explicitly reject plausible-sounding defensive bloat that is disproportionate to the task), include the **Module Responsibility & Boundary Contract** whenever the change touches cross-layer state or introduces a new subsystem, and surface any meaningful trade-offs to the user before coding.
